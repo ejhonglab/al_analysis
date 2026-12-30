@@ -5930,7 +5930,7 @@ def register_recordings_together(thorimage_dirs, tiffs, fly_analysis_dir: Path,
 
             if verbose:
                 if not _rrt_printed_how_to_rerun:
-                    extra_info = ('. set rerun_old_param_registrations=False to re-run '
+                    extra_info = ('. set rerun_old_param_registrations=True to re-run '
                         'if params change'
                     )
                     _rrt_printed_how_to_rerun = True
@@ -5940,6 +5940,20 @@ def register_recordings_together(thorimage_dirs, tiffs, fly_analysis_dir: Path,
                 print('using existing suite2p registration (not checking parameters'
                     f'{extra_info})'
                 )
+
+            # Existing runs are used without checking their input, so recordings added
+            # since would otherwise silently be left out.
+            if (curr_suite2p_dir / 'plane0' / 'ops.npy').exists():
+                registered = suite2p_registered_recordings(curr_suite2p_dir)
+                unregistered = [
+                    x.parent.name for x in tiffs if x.parent.name not in registered
+                ]
+                if len(unregistered) > 0:
+                    warn(f'{shorten_path(fly_analysis_dir, 2)}: recordings not in '
+                        f'existing suite2p registration: {unregistered}! set '
+                        'rerun_old_param_registrations=True to register all recordings '
+                        'again (and then check any ImageJ ROIs still line up)'
+                    )
 
             suite2p_dir = curr_suite2p_dir
             break
@@ -6153,6 +6167,17 @@ def suite2p_ordered_tiffs_to_num_frames(suite2p_dir: Path, thorimage_dir: Path
     frames_per_file = [int(x) for x in ops['frames_per_file']]
 
     return dict(zip(filelist, frames_per_file))
+
+
+def suite2p_registered_recordings(suite2p_dir: Path) -> List[str]:
+    """Returns names of recording directories registered together in a suite2p run.
+
+    In order they were concatenated, which is also order in `mocorr_concat.tif`, and in
+    `trial_frames_and_odors.json` in the same directory.
+    """
+    # (only using directory names, as paths may be from another computer)
+    tiff2num_frames = suite2p_ordered_tiffs_to_num_frames(suite2p_dir, None)
+    return [x.parent.name for x in tiff2num_frames]
 
 
 # TODO factor to hong2p.suite2p
@@ -6719,40 +6744,28 @@ def register_all_fly_recordings_together(keys_and_paired_dirs, verbose: bool = F
         assert suite2p_dir.is_symlink()
 
 
-        # TODO TODO also check if concat json has length equal to sum of all input
-        # json lengths (because maybe another json was added after suite2p run, e.g. if
-        # a frame<->trial YAML was copied into an experiment dir to allow analysis to
-        # proceed but *AFTER* suite2p was run)
-
         # TODO probably add '_concat' in name to be consistent w/ other stuff in fly
         # analysis directories
         trial_and_frame_concat_json = suite2p_dir / trial_and_frame_json_basename
         trial_and_frame_concat_json_link = (
             fly_analysis_dir / trial_and_frame_json_basename
         )
-        # This shouldn't need to change enough to be worth checking mtimes.
-        if should_ignore_existing('json') or not (
-            trial_and_frame_concat_json.exists() and
-            trial_and_frame_concat_json_link.exists()):
 
-            input_tiff2num_frames = suite2p_ordered_tiffs_to_num_frames(suite2p_dir,
-                thorimage_dirs[0]
+        input_tiff2num_frames = suite2p_ordered_tiffs_to_num_frames(suite2p_dir,
+            thorimage_dirs[0]
+        )
+
+        # Checking contents (rather than mtimes, or just whether it exists), because
+        # another JSON might have been added after suite2p run, e.g. if a frame<->trial
+        # YAML was copied into an experiment dir to allow analysis to proceed.
+        json_dicts = []
+        curr_frame_offset = 0
+        for input_tiff, n_frames in input_tiff2num_frames.items():
+            # (not using input_tiff.parent, as that may be a path on another computer)
+            json_fname = (fly_analysis_dir / input_tiff.parent.name /
+                trial_and_frame_json_basename
             )
-
-            json_dicts = []
-            curr_frame_offset = 0
-            for input_tiff, n_frames in input_tiff2num_frames.items():
-                json_fname = input_tiff.parent / trial_and_frame_json_basename
-                if not json_fname.exists():
-                    err_msg = (f'{shorten_path(json_fname, n=5)} did not exist! '
-                        'can not create (complete) concatenated trial/frame JSON!'
-                    )
-                    if allow_missing_trial_and_frame_json:
-                        warn(err_msg)
-                        continue
-                    else:
-                        raise FileNotFoundError(err_msg)
-
+            if json_fname.exists():
                 # TODO maybe also save input recording thorimage folder name?
                 curr_json_dicts = json.loads(json_fname.read_text())
                 for d in curr_json_dicts:
@@ -6761,12 +6774,36 @@ def register_all_fly_recordings_together(keys_and_paired_dirs, verbose: bool = F
                     d['end_frame'] += curr_frame_offset
 
                 json_dicts.extend(curr_json_dicts)
-                curr_frame_offset += n_frames
+            else:
+                err_msg = (f'{shorten_path(json_fname, n=5)} did not exist! '
+                    'can not create (complete) concatenated trial/frame JSON!'
+                )
+                if allow_missing_trial_and_frame_json:
+                    warn(err_msg)
+                else:
+                    raise FileNotFoundError(err_msg)
 
+            # Also needed for recordings without a JSON, or trials of all recordings
+            # after them would not line up with the movie.
+            curr_frame_offset += n_frames
+
+        old_json_dicts = None
+        if trial_and_frame_concat_json.exists():
+            old_json_dicts = json.loads(trial_and_frame_concat_json.read_text())
+
+        # (e.g. if a recording directory was renamed after it was registered)
+        if (old_json_dicts is not None and len(old_json_dicts) > len(json_dicts) and
+            not should_ignore_existing('json')):
+
+            warn(f'{shorten_path(trial_and_frame_concat_json_link, 3)} has more trials '
+                'than JSONs of recordings registered together! not updating it (pass '
+                '`-i json` to update anyway)'
+            )
+        elif old_json_dicts != json_dicts:
             trial_and_frame_concat_json.write_text(json.dumps(json_dicts))
 
+        if not trial_and_frame_concat_json_link.exists():
             symlink(trial_and_frame_concat_json, trial_and_frame_concat_json_link)
-
 
         mocorr_concat_tiff = suite2p_dir / mocorr_concat_tiff_basename
 
@@ -10699,12 +10736,6 @@ def main():
     for fly_analysis_dir in sorted(set(flies_with_new_processed_tiffs)):
         # TODO refactor? currently duplicating in code that decides whether to link to
         # diagnostic RoiSet.zip in process_recording
-        # TODO TODO TODO but may need to check that input tiffs didn't change
-        # (e.g. might have since added frame<->odor YAML for one fly that was already in
-        # suite2p run, but didn't previously have any of the concat tiffs / json files)
-        # TODO warn if not all recordings included in suite2p run (need to read ops for
-        # ops['tiff_list'], or another way?)
-
         # TODO TODO compare mtime of output of concatenation w/ concatenation
         # inputs (and don't continue on just this...)
 
@@ -10744,11 +10775,42 @@ def main():
             del mocorr_concat
         #
 
+        # Only using recordings registered together, in the order they were, so that
+        # these TIFFs have the same trials as `trial_frames_and_odors.json` (which has
+        # their odor names), and ROIs drawn on one recording line up with all others.
+        registered = suite2p_registered_recordings(
+            s2p.get_suite2p_dir(fly_analysis_dir)
+        )
+        unregistered = sorted(x.parent.name
+            for x in fly_analysis_dir.glob(f'*/{trial_dff_tiff_basename}')
+            if x.parent.name not in registered
+        )
+        if len(unregistered) > 0:
+            warn(f'{shorten_path(fly_analysis_dir, 2)}: not including recordings not '
+                f'registered with the others in concatenated dF/F TIFFs: {unregistered}'
+            )
+
+        def registered_tiffs(basename):
+            tiffs = [fly_analysis_dir / x / basename for x in registered]
+            return [x for x in tiffs if x.exists()]
+
+        # (recordings without a JSON are not in the concatenated JSON either)
+        missing = [x for x in registered
+            if (fly_analysis_dir / x / trial_and_frame_json_basename).exists() and
+            not (fly_analysis_dir / x / trial_dff_tiff_basename).exists()
+        ]
+        if len(missing) > 0:
+            warn(f'{shorten_path(fly_analysis_dir, 2)}: no {trial_dff_tiff_basename} '
+                f'for {missing}, so concatenated dF/F TIFFs will not match '
+                f'{trial_and_frame_json_basename}!'
+            )
+
+        if len(registered_tiffs(trial_dff_tiff_basename)) == 0:
+            continue
+
         for tiff_basename in (trial_dff_tiff_basename, trialmean_dff_tiff_basename):
 
-            tiffs_to_concat = sorted(fly_analysis_dir.glob(f'*/{tiff_basename}'),
-                key=lambda d: thor.get_thorimage_time(analysis2thorimage_dir(d.parent))
-            )
+            tiffs_to_concat = registered_tiffs(tiff_basename)
 
             concat_tiff_path = (
                 fly_analysis_dir / f'{Path(tiff_basename).stem}_concat.tif'
@@ -10796,16 +10858,12 @@ def main():
         # For these maximum-across-odors dF/F TIFFs, we want to compute max of inputs,
         # rather than concatenating. No use sorting, since we will collapse across
         # "time" (trial/odor) dimension.
-        input_max_dff_tiffs = fly_analysis_dir.glob(
-            f'*/{max_trialmean_dff_tiff_basename}'
-        )
+        input_max_dff_tiffs = registered_tiffs(max_trialmean_dff_tiff_basename)
         max_of_maxes = np.max([tifffile.imread(x) for x in input_max_dff_tiffs], axis=0)
         max_of_maxes_tiff_path = fly_analysis_dir / max_trialmean_dff_tiff_basename
         util.write_tiff(max_of_maxes_tiff_path, max_of_maxes, strict_dtype=False)
 
-        input_min_dff_tiffs = fly_analysis_dir.glob(
-            f'*/{min_trialmean_dff_tiff_basename}'
-        )
+        input_min_dff_tiffs = registered_tiffs(min_trialmean_dff_tiff_basename)
         min_of_mins = np.min([tifffile.imread(x) for x in input_min_dff_tiffs], axis=0)
         min_of_mins_tiff_path = fly_analysis_dir / min_trialmean_dff_tiff_basename
         util.write_tiff(min_of_mins_tiff_path, min_of_mins, strict_dtype=False)
