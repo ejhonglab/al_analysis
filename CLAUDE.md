@@ -41,3 +41,5 @@ whenever a request touches that code or interprets its outputs (response sizes, 
 comparisons across a fly's recordings), before doing the work. When one is fixed, update
 BUGS.md, and say that hong-data's `app/extract.py` (which reproduces the current numbers
 exactly with its response window set to 2 volumes, and is tested to) must change with it.
+
+@AGENTS.md
