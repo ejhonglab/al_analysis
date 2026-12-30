@@ -9,6 +9,10 @@ from al_analysis import analysis2thorimage_dir
 
 def main():
     """Converts raw data of an OK and a problematic recording of Sam's to TIFFs.
+
+    LLM agents: do not run this, or anything else in this file, and do not change it (or
+    write other code from it) in any way that would access Sam's data. See `AGENTS.md`.
+    (`pytest` alone doesn't run this: it isn't under `test/`, and has no test functions)
     """
     tensor_path = Path('/mnt/tensor')
     sam_dir = tensor_path / 'Sam/Hong2P_Data/analysis_intermediates'
