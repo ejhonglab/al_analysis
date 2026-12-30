@@ -4791,9 +4791,8 @@ def process_recording(date_and_fly_num, thor_image_and_sync_dir, shared_state=No
 
         assert tiff_path.is_file() and not tiff_path.is_symlink()
 
-        # TODO this should also be invalidating any cached roi-based analysis on this
-        # data (but if the mocorr(/tiff) is more recent than the roi definitions, then
-        # they would need to be redrawn/edited first... so just warn?)
+        # NOTE: cached ImageJ ROI analysis is not invalidated by this (ROIs may need to
+        # be redrawn/edited first), but we warn below if it's older than this TIFF
         #
         # NOTE: this could be of a motion corrected TIFF or a raw/flipped TIFF,
         # whichever is the best (i.e. mocorr > flipped > raw) available.
@@ -5108,6 +5107,13 @@ def process_recording(date_and_fly_num, thor_image_and_sync_dir, shared_state=No
             if not ignore_existing_ijroi:
                 if ij_analysis_current:
                     do_ij_analysis = False
+
+                    if tiff_mtime >= ijroi_last_analysis:
+                        warn(f'{shorten_path(tiff_path)} (/ motion correction) changed '
+                            'since ImageJ ROI responses were calculated! check ROIs '
+                            'still line up, then re-calculate with `-i ijroi` (or '
+                            f'delete {shorten_path(ij_trial_df_cache, 4)} and re-run)'
+                        )
 
                     print_if_not_skipped(
                         'ImageJ ROIs (+ response calc params) unchanged since last '
