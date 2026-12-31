@@ -532,8 +532,9 @@ cmap: CMap = 'magma'
 def get_gsheet_metadata() -> pd.DataFrame:
     """Downloads and formats Google Sheet experiment/fly metadata.
 
-    Loads 'metadata_gsheet_link.txt' from directory containing this script, which should
-    contain the full URL to your metadata Google Sheet.
+    Loads 'metadata_gsheet_link.txt' from directory containing this script, root of this
+    repository, or current directory, which should contain the full URL to your metadata
+    Google Sheet.
 
     Most important columns in this sheet are:
     - 'Date': YYYY-MM-DD format dates for when experiments were conducted
@@ -580,7 +581,8 @@ def get_gsheet_metadata() -> pd.DataFrame:
     df = util.gsheet_to_frame('metadata_gsheet_link.txt', normalize_col_names=True,
         # so that the .txt file can be found no matter where we run this code from
         # (hong2p defaults to checking current working dir and a hong2p root)
-        extra_search_dirs=[script_dir]
+        # .parent is the root of the repository (when installed editable)
+        extra_search_dirs=[script_dir, script_dir.parent]
     )
     df.set_index(['date', 'fly'], verify_integrity=True, inplace=True)
 

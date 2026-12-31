@@ -136,7 +136,7 @@ Set the environment variables `HONG2P_DATA` and/or `HONG_NAS` and (optional)
 
 For the analysis to use the metadata in my Google Sheet `Hong lab documents/Tom - odor
 mixture experiments/pair_grid_data`, open the sheet and copy the link to a file called
-`pair_grid_data_gsheet_link.txt` in the top-level of this repository.
+`metadata_gsheet_link.txt` in the top-level of this repository.
 
 
 #### TODO
@@ -151,8 +151,7 @@ mixture experiments/pair_grid_data`, open the sheet and copy the link to a file 
 #### Running
 
 ```
-# (or whatever else you named the environment for this project)
-conda activate al_analysis
+source ~/src/al_analysis/venv/bin/activate
 
 al-analysis <command line arguments ...>
 
