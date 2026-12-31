@@ -2867,6 +2867,32 @@ def ij_last_analysis_time(analysis_dir: Path):
     return getmtime(ij_trial_df_cache)
 
 
+def ij_caches_readable(*caches: Path) -> bool:
+    """Returns whether all existing `caches` (pickles) can be loaded.
+
+    Warns if not. Pickles with old pandas indexes in xarray objects (e.g. `full_rois.p`)
+    can not be loaded with pandas >=2, and need to be regenerated.
+    """
+    for cache in caches:
+        if not cache.exists():
+            continue
+        try:
+            # same functions process_recording loads each with. only pd.read_pickle
+            # supports DataFrames written by old pandas.
+            if cache.name == ij_trial_df_cache_basename:
+                pd.read_pickle(cache)
+            else:
+                read_pickle(cache)
+
+        except (ImportError, AttributeError, TypeError) as err:
+            warn(f'{shorten_path(cache, 4)} can not be loaded (from older pandas/xarray?)'
+                f': {err}. will re-analyze ImageJ ROIs'
+            )
+            return False
+
+    return True
+
+
 # TODO maybe i should check for all of a minimum set of files, or just the mtime on
 # the df caches, in case a partial run erroneously prevents future runs
 # TODO refactor these so they (also?) return all files older than a certain mtime?  so
@@ -5122,6 +5148,17 @@ def process_recording(date_and_fly_num, thor_image_and_sync_dir, shared_state=No
                     )
 
             ignore_existing_ijroi = should_ignore_existing('ijroi')
+
+            if ij_analysis_current and not ignore_existing_ijroi:
+                if not ij_caches_readable(ij_trial_df_cache, full_rois_cache,
+                    best_plane_rois_cache):
+
+                    ij_analysis_current = False
+                    if tiff_mtime >= ijroi_last_analysis:
+                        warn(f'{shorten_path(tiff_path)} (/ motion correction) changed '
+                            'since ImageJ ROI responses were calculated! check ROIs '
+                            'still line up'
+                        )
 
             do_ij_analysis = True
             if not ignore_existing_ijroi:

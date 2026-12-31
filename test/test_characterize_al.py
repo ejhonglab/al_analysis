@@ -24,6 +24,7 @@ Not covered (by any test here):
 import json
 import os
 from pathlib import Path
+import pickle
 import shutil
 import subprocess
 import sys
@@ -902,3 +903,22 @@ def test_repro_remy_paper_uses_mean(monkeypatch):
         stdout=subprocess.PIPE, universal_newlines=True
     ).stdout.splitlines()[-1]
     assert out.startswith('mean mean mean')
+
+
+def test_ij_caches_readable(tmp_path):
+    """Pickles from old pandas/xarray, that can't be loaded, should be detected.
+    """
+    from al_analysis import al_analysis as ala
+
+    df_cache = tmp_path / ala.ij_trial_df_cache_basename
+    pd.DataFrame({'a': [1]}).to_pickle(df_cache)
+    good = tmp_path / 'best_plane_rois.p'
+    good.write_bytes(pickle.dumps([1, 2]))
+    assert ala.ij_caches_readable(df_cache, good, tmp_path / 'missing.p')
+
+    # loads an attribute of a module that does not exist (as pandas.core.indexes.numeric
+    # does not in pandas >=2)
+    old = tmp_path / 'full_rois.p'
+    old.write_bytes(b'cpandas.core.indexes.not_a_module\nInt64Index\n.')
+    with pytest.warns(UserWarning, match='can not be loaded'):
+        assert not ala.ij_caches_readable(df_cache, old, good)
