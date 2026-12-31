@@ -30,6 +30,7 @@ import sys
 from typing import Dict, List, Tuple
 import warnings
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
@@ -843,3 +844,28 @@ def test_existing_registration_without_suite2p(tmp_path, monkeypatch):
         ala.register_recordings_together([tmp_path], tiffs, fly_dir2)
 
     assert list((fly_dir2 / 'suite2p_runs').iterdir()) == []
+
+
+@pytest.mark.parametrize('n_rois', (1, 2, 4, 12))
+def test_roi_matrix_plots_with_few_rois(tmp_path, n_rois):
+    """Figures should be tall enough for constrained layout to work, w/ only a few ROIs.
+    """
+    from al_analysis import al_util
+
+    odors = pd.Index([f'odor{i} @ -3' for i in range(29)], name='odor1')
+    rois = pd.Index([f'DM{i}' for i in range(n_rois)], name='roi')
+    df = pd.DataFrame(1, index=odors, columns=rois)
+
+    with warnings.catch_warnings():
+        warnings.filterwarnings('error', message='constrained_layout not applied.*')
+
+        for kws in (al_util.roi_plot_kws, al_util.roimean_plot_kws):
+            fig, _ = al_util.plot_all_roi_mean_responses(df.astype(float),
+                title='GH146>8m (n<=8)', **kws
+            )
+            fig.savefig(tmp_path / 'test.pdf')
+            plt.close(fig)
+
+        fig = al_util.plot_n(df, title='GH146>8m (n<=8)\nsample size (n)')
+        fig.savefig(tmp_path / 'test_n.pdf')
+        plt.close(fig)

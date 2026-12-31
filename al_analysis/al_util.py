@@ -431,6 +431,10 @@ roimean_plot_kws['inches_per_cell'] = 0.15
 roimean_plot_kws['extra_figsize'] = (1.0, 0.0)
 roimean_plot_kws['vgroup_label_offset'] = 0.1
 
+# inches. minimum figure height for `plot_all_roi_mean_responses`, if it is calculated
+# from the number of ROIs.
+min_roi_plot_height = 1.5
+
 
 # TODO delete? sort_odors below not do what i wanted in some pair data stuff?
 def sort_concs(df: pd.DataFrame) -> pd.DataFrame:
@@ -825,6 +829,16 @@ def plot_all_roi_mean_responses(trial_df: pd.DataFrame, *, title: Optional[str] 
         hline_group_text=hline_group_text, vline_group_text=vline_group_text,
     )
     kwargs = {**kws, **kwargs}
+
+    # with only a few ROIs, there would otherwise not be enough height for the labels
+    # ("constrained_layout not applied because axes sizes collapsed to zero")
+    if 'inches_per_cell' in kwargs and kwargs.get('extra_figsize') is not None:
+        extra_width, extra_height = kwargs['extra_figsize']
+        cells_height = kwargs['inches_per_cell'] * len(mean_df)
+        kwargs['extra_figsize'] = (
+            extra_width, max(extra_height, min_roi_plot_height - cells_height)
+        )
+
     fig, _ = viz.matshow(mean_df, title=title, **kwargs)
 
     if odor_glomerulus_combos_to_highlight is not None:
