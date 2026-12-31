@@ -797,3 +797,20 @@ def test_rois2best_planes_only_roi_names():
 
     assert sorted(roi_indices) == [1, 2]
     assert sorted(best.roi.values.tolist()) == ['DM1', 'DM2']
+
+
+def test_delta_f_over_f_zero_baseline():
+    """Pixels that are 0 for all of baseline should be NaN / inf, w/o raising an error.
+
+    (al_analysis.py calls `np.seterr(invalid='raise')`)
+    """
+    from al_analysis.al_analysis import delta_f_over_f
+
+    movie = np.array([[0., 0., 1.], [0., 0., 1.], [0., 1., 2.], [0., 1., 2.]])
+    for keep_pre_odor in (False, True):
+        dff, = delta_f_over_f(movie, [(0, 2, 3)],
+            keep_pre_odor=keep_pre_odor
+        )
+        assert np.isnan(dff[-1, 0])
+        assert np.isinf(dff[-1, 1])
+        assert dff[-1, 2] == 1

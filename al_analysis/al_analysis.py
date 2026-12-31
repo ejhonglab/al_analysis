@@ -2514,12 +2514,16 @@ def delta_f_over_f(movie_length_array, bounding_frames, *,
         # TODO TODO maybe just add like 1e4 or something?
         #baseline = baseline + 10.
 
-        if not keep_pre_odor:
-            after_onset = movie_length_array[first_odor_frame:(end_frame + 1)]
-            dff = (after_onset - baseline) / baseline
-        else:
-            trial = movie_length_array[start_frame:(end_frame + 1)]
-            dff = (trial - baseline) / baseline
+        # movies can have some pixels that are 0 for all of baseline (e.g. in noise, w/
+        # low gain). dF/F for those should be NaN / inf, rather than raising the error
+        # np.seterr call above would otherwise cause.
+        with np.errstate(divide='ignore', invalid='ignore'):
+            if not keep_pre_odor:
+                after_onset = movie_length_array[first_odor_frame:(end_frame + 1)]
+                dff = (after_onset - baseline) / baseline
+            else:
+                trial = movie_length_array[start_frame:(end_frame + 1)]
+                dff = (trial - baseline) / baseline
 
         # TODO also replace w/ check that no values are too crazy high / warning?
         #
@@ -11780,6 +11784,8 @@ def main():
         stddev_df = trialmean_df.T.groupby(level='roi', sort=False).std(
             numeric_only=True
         ).T
+        # glomeruli only filled with 0 would otherwise be NaN here, if only 1 fly
+        stddev_df = stddev_df.mask(mean_df == 0, 0.0)
 
         n_per_odor_and_glom = count_n_per_odor_and_glom(trialmean_df,
             # NOTE: count_zero=False working correctly relies on assertion above that no
@@ -11921,7 +11927,15 @@ def main():
 
         # TODO add comment explaining what this means (/ at least give better var
         # names)
-        assert set(dropped_rois) == dropped_fly_rois
+        #
+        # flies with only diagnostic data are not in any of the consensus_dfs
+        diag_only_rois = certain_df.columns[_nondiag_subset(certain_df).isna().all()]
+        if len(diag_only_rois) > 0:
+            warn('dropping fly-glomeruli with only diagnostic panel data:\n'
+                f'{format_index_uniq(diag_only_rois)}\n'
+            )
+
+        assert set(dropped_rois) == (dropped_fly_rois | set(diag_only_rois))
 
         # when running on megamat+validation2 data:
         # Warning: dropped fly-glomeruli seen < # for consensus times in each non-diag
@@ -12135,8 +12149,13 @@ def main():
 
     # it's just the diagnostic panel portion that has anything differing.
     # seems true whether or not do_drop_nonconsensus_odors is True.
-    assert mdf.loc[mdf.index.get_level_values('panel') != diag_panel_str
-        ].equals(mcdf.loc[mcdf.index.get_level_values('panel') != diag_panel_str])
+    nondiag_mdf = _nondiag_subset(mdf)
+    nondiag_mcdf = _nondiag_subset(mcdf)
+    if not do_drop_nonconsensus_odors:
+        # mean_df never has non-consensus odors, but consensus_df does in this case
+        nondiag_mcdf = nondiag_mcdf[nondiag_mcdf.index.isin(nondiag_mdf.index)]
+
+    assert nondiag_mdf.equals(nondiag_mcdf)
 
     # they will diverge if this is False, b/c mean_df/etc are *always* constructed
     # dropping non-consensus odors. this flag only applies to certain_df|consensus_df
