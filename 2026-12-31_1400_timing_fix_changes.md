@@ -51,7 +51,7 @@ the plane; the default statistic is biased away from 0; and only the first two v
 
 | Repo | Before | After |
 |---|---|---|
-| al_analysis | d891fe7 | a29bfb1 |
+| al_analysis | d891fe7 | f6b7798 |
 | hong2p | 484da09 | 56d1161 |
 | olfsysm | bc32182 | b23cde4 |
 | natmix | 66748bb | 2a9d57e |
@@ -66,6 +66,7 @@ Fixed, all pushed. These stopped `al-analysis` in the Python 3.14 environment:
 - `full_rois.p` files from the old environment can't be loaded. Those ROIs are now recalculated
 - pixels with a baseline of 0; plots with only a few ROIs; no GH146 outputs in the current folder
 - the check of odor metadata when running on megamat + validation2
+- the check of field of view against pixel size, which ThorImage rounds (2022-03-01/1)
 
 Also: `-R` now switches to the mean itself; README says the right name for the Google Sheet link file, which is now found from any
 folder. Closed al_analysis#2-15, hong2p#1 and #8, olfsysm#3. Open: hong2p#3 (one frame missing from the ThorImage data, and no way
@@ -73,7 +74,23 @@ to tell which).
 
 ## Data changed in `/mnt/d1/2p_data/analysis_intermediates`
 
-- Deleted `trial_bounding_frames.yaml` of the 5 recordings in the first table. Those flies were not rerun.
+- The 5 GH146>8m recordings in the first table: corrected `trial_bounding_frames.yaml`, and the one wrong trial in
+  `trial_frames_and_odors.json` (also in the combined movie's). Their saved responses and dF/F images were not remade.
+- The 4 recordings from 2022-02 and 2022-03: corrected timing, and reran their flies with `-i json,nonroi,ijroi`. Only the trials
+  below changed frames, and only the dF/F images of their odors changed.
+
+  | Recording | Trials (from 1) |
+  |---|---|
+  | 2022-02-07/1 `glomeruli_diagnostics` | 28 |
+  | 2022-02-08/2 `kiwi_ea_eb_only` | 49, and the boundary between 40 and 41 |
+  | 2022-03-01/1 `glomeruli_diagnostics` | 11, 30 |
+  | 2022-03-15/2 `glomeruli_diagnostics` | 9, 11, 30 |
+
+  2022-03-15/2 is the only one with ROIs. All its responses changed, as they were last calculated with an older response calculation.
+  The combined dF/F images of 2022-02-07/1 and 2022-02-08/2 changed throughout, as the old ones (from 2022-11) were older than the
+  recordings' own images. They now match those.
+- Six two-channel recordings got a `trial_bounding_frames.yaml` for the first time: 2021-06-24/2 (3), 2021-07-21/2 `but_and_ace` and
+  `eh_and_1h`, 2023-04-26/1 `diagnostics1`. Each has as many trials as its stimulus file. Nothing else was made for them.
 - Runs of `reproducing.md` rewrote ROI and response caches, processed TIFFs and plots for the flies they cover.
 - 2022-03-31/2: `al-analysis -t 2022-02-01 2022-03-31/2` corrected the odors and frames after `kiwi_ramps` in the combined movie's
   `trial_frames_and_odors.json` (they were 1796 frames too early).
@@ -81,16 +98,22 @@ to tell which).
 Backup: `/mnt/tensor/Tom/backups/al_analysis_outputs/2026-12-31_0905_before_timing_fix/`, with checksums. It has output tables,
 timing files, response caches, and `full_rois.p` / `best_plane_rois.p` for the pebbled flies. The latter two were not backed up for
 the GH146 6f flies before being remade.
+`four_flies_before_rerun/` there has the files of the 4 flies from 2022-02 and 2022-03.
+
+## Copied to tensor
+
+60 files (489 MB), to the same paths under `Tom/2p_data/analysis_intermediates`, with checksums compared after. What they replaced is
+in `tensor_files_before_copy/` in the backup folder.
+
+- timing and trial/odor files of the 9 recordings above, and trial/odor files of their flies' combined movies
+- dF/F images of the 4 from 2022-02 and 2022-03, and of their flies' combined movies. ROI responses of 2022-03-15/2
+  `glomeruli_diagnostics`, but not of its other recordings, which still have the older response calculation on tensor
+- 2022-03-31/2: trial/odor file of the combined movie
+
+Not copied: other files remade by these runs (~33 GB), as the response tables did not change.
 
 ## Left
 
-- The 4 wrong timing files from 2022-02 and 2022-03 are still there: 2022-02-07/1 `glomeruli_diagnostics`, 2022-02-08/2
-  `kiwi_ea_eb_only`, 2022-03-01/1 and 2022-03-15/2 `glomeruli_diagnostics`. No table found uses them.
-- 2022-11-30/1 `megamat` still has `FAILING_assign_frames`, so needs `-r` if ever rerun. `trial_frames_and_odors.json` beside the 5
-  deleted files has the old timing until rerun with `-i json`.
+- 2022-11-30/1 `megamat` and the two-channel recordings still have `FAILING_assign_frames`, but their timing files are used anyway.
 - 2022-02-04/1: its combined dF/F was not remade, as the fly is excluded in the Google Sheet.
-- Not copied to tensor. Remy does not need the new GH146 table, as she does
-  not use that data.
-- Six two-channel recordings have no timing file, but could now get one: 2021-06-24/2 (3), 2021-07-21/2 `but_and_ace` and
-  `eh_and_1h`, 2023-04-26/1 `diagnostics1`.
 - Flies that are not registered yet need suite2p, which is not in the Python 3.14 requirements.
