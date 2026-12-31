@@ -2,7 +2,7 @@
 
 Which glomeruli still respond, dip or rebound after the 3 s odor pulse, in the pebbled (ORN)
 data. The usual responses (largest of the first two volumes after odor onset) leave all of
-this out. Written 2026-12-31.
+this out. Written 2026-12-31. Numbers are from `scripts/late_responses.py`.
 
 **Data:** 29 flies of `2p_data/analysis_intermediates` (2023-04-22/2 to 2024-10-01/2), from
 the diagnostics, megamat, validation2, kiwi and control recordings. Only ROIs named as a
