@@ -438,8 +438,7 @@ def _gsheet_rows(flies) -> List[dict]:
 # GH146 (PN) consensus ROI responses of the 7 final megamat GH146 flies. The across-fly
 # steps on ORN data read GH146 outputs (`GH146_<indicator>/ij_roi_stats.p`, written by an
 # earlier `al-analysis -d GH146` run) from the current directory, to subset glomeruli
-# (`get_gh146_glomeruli`), and fail if there is no `GH146_*` directory there (issue
-# #11).
+# (`get_gh146_glomeruli`), and skip those plots if there is no `GH146_*` directory there.
 gh146_ij_roi_stats: Path = (al_data_root / 'sent_to_remy' / '2023-10-29' /
     'GH146_ij_certain-roi_stats.p'
 )
@@ -468,7 +467,7 @@ def _run_al_analysis(root: Path, data: Path, args: List[str], flies, test_id: st
     env.update(HONG2P_DATA=str(data), HONG2P_FAST_DATA=str(data),
         XDG_DATA_HOME=str(root / 'xdg_data'), MPLBACKEND='agg',
         AL_ANALYSIS_DATA_AUDIT_TEST=test_id,
-        AL_CLI_DRIVER_OLF_CONFIG_DIR=str(test_data_dir / 'tom_olfactometer_configs'),
+        OLF_CONFIG_DIR=str(test_data_dir / 'tom_olfactometer_configs'),
     )
     for var in ('OMP_NUM_THREADS', 'OMP_THREAD_LIMIT'):
         env.setdefault(var, '16')
@@ -724,10 +723,6 @@ def test_plot_roi_extract_ij_responses(e2e_hong2p_roots):
 
 
 @requires_nas
-@pytest.mark.xfail(strict=True, raises=AttributeError, reason='load_and_plot calls '
-    '`al.is_ijroi_named` on al_analysis.al_analysis, which no longer has that name '
-    '(moved to hong2p.roi), so `plot-roi -d ...` always fails (issue #6)'
-)
 def test_plot_roi_analysis_dir(e2e_hong2p_roots, plot_roi_util):
     """`plot-roi -d <recording dir> -i <index> -n`: the frame it would plot.
     """
@@ -749,25 +744,12 @@ def test_plot_roi_analysis_dir(e2e_hong2p_roots, plot_roi_util):
 
 
 ###################################################################################
-# known breakage in the current venv (documented, so a fix is noticed)
+# things that were broken in the Python 3.14 venv
 ###################################################################################
 
-def _py314_default_start_method_not_fork() -> bool:
-    return sys.platform.startswith('linux') and sys.version_info >= (3, 14)
-
-
-_mp_logging_xfail = pytest.mark.xfail(_py314_default_start_method_not_fork(),
-    strict=True, reason="init_logger installs multiprocessing_logging's handler, which "
-    "asserts the 'fork' start method (Python >= 3.14 defaults to 'forkserver' on "
-    'Linux), so the command fails before parsing its arguments (issue #10)'
-)
-
-
 @pytest.mark.parametrize('module, fn, cmd', [
-    pytest.param('al_analysis.al_analysis', 'main', 'al-analysis',
-        marks=_mp_logging_xfail
-    ),
-    pytest.param('al_analysis.plot_roi', 'main', 'plot-roi', marks=_mp_logging_xfail),
+    ('al_analysis.al_analysis', 'main', 'al-analysis'),
+    ('al_analysis.plot_roi', 'main', 'plot-roi'),
     ('al_analysis.load_antennal_csv', 'csvinfo_cli', 'csvinfo'),
 ], ids=['al-analysis', 'plot-roi', 'csvinfo'])
 def test_cli_help(tmp_path, module, fn, cmd):
@@ -788,11 +770,6 @@ def test_cli_help(tmp_path, module, fn, cmd):
     assert 'usage:' in proc.stdout
 
 
-@pytest.mark.xfail(strict=True, reason='with newer xarray, rois2best_planes_only\'s '
-    '`rois.assign_coords(roi=rois.roi_name)` leaves the ROI MultiIndex in place (with a '
-    'FutureWarning), so its output is not indexed by ROI name, and ij_traces fails an '
-    'assertion (al_cli_driver.py works around this; hong2p issue #8)'
-)
 def test_rois2best_planes_only_roi_names():
     """`hong2p.roi.rois2best_planes_only` output 'roi' coordinate has the ROI names.
     """
@@ -814,7 +791,8 @@ def test_rois2best_planes_only_roi_names():
     )
     roi_quality = pd.Series([0.1, 0.5, 0.9])
     with warnings.catch_warnings():
-        warnings.simplefilter('ignore', FutureWarning)
+        # (assigning over the MultiIndex, in newer xarray)
+        warnings.simplefilter('error', FutureWarning)
         roi_indices, best = rois2best_planes_only(rois, roi_quality)
 
     assert sorted(roi_indices) == [1, 2]

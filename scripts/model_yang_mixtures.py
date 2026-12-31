@@ -2666,10 +2666,10 @@ def artist_rgb_and_alpha(artist) -> Tuple[Tuple[float, float, float], float]:
             # presumably it sets them both to the same?
 
     if alpha is not None:
-        assert len(color) == 3, assert_msg
+        assert len(color) == 3, f'{color=} {alpha=} {artist=}'
         rgb = color
     else:
-        assert len(color) == 4, assert_msg
+        assert len(color) == 4, f'{color=} {alpha=} {artist=}'
         rgb = color[:-1]
         alpha = color[-1]
 
@@ -4562,6 +4562,7 @@ def plot_one_dist_per_model(data: pd.DataFrame, model_only: bool = False, **kwar
     verbose = False
     if verbose:
         stat = data.stat.unique()[0]
+        diff_col = get_diff_col(data)
         print(f'{mix=} {stat=}')
         # TODO TODO check impression of these against hists/KDEs
         to_print = data[diff_col].round(decimals=1).value_counts(

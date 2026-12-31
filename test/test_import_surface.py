@@ -22,9 +22,6 @@ from .import_surface import frozen_path, MODULES, scan, default_queue_root
 # that code, not in the module). listed so the tests still catch any new missing name.
 KNOWN_MISSING: Dict[str, Dict[str, str]] = {
     'al_analysis.al_analysis': {
-        # moved to hong2p.roi in b199229 (2023), but plot_roi_util.load_and_plot (its
-        # -d/--analysis-dir path) still calls `al.is_ijroi_named` (issue #6)
-        'is_ijroi_named': 'plot_roi_util.py still uses al_analysis.is_ijroi_named',
         # moved to mb_model. only used by scripts/compare_matt_and_new_hemibrain_wPNKC.py
         'connectome_wPNKC': 'stale import in compare_matt_and_new_hemibrain_wPNKC.py',
     },

@@ -1813,6 +1813,21 @@ def load_movie(*args, **kwargs):
 
 
 # TODO factor to hong2p.olf?
+OLF_CONFIG_DIR_ENV_VAR = 'OLF_CONFIG_DIR'
+
+def get_olf_config_dir() -> Path:
+    """Returns directory with olfactometer input YAMLs (which may not exist).
+
+    `$OLF_CONFIG_DIR` (`OLF_CONFIG_DIR_ENV_VAR`) if set, otherwise
+    `~/src/tom_olfactometer_configs` (a clone of
+    https://github.com/tom-f-oconnell/tom_olfactometer_configs).
+    """
+    if OLF_CONFIG_DIR_ENV_VAR in os.environ:
+        return Path(os.environ[OLF_CONFIG_DIR_ENV_VAR]).expanduser()
+
+    return Path.home() / 'src/tom_olfactometer_configs'
+
+
 # TODO rename to odor_metadata_from_input_yaml or something?
 def load_olf_input_yaml(yaml_name: str, olf_config_dir: Optional[Path] = None,
     default_solvent: Optional[str] = 'pfo') -> pd.DataFrame:
@@ -1821,13 +1836,13 @@ def load_olf_input_yaml(yaml_name: str, olf_config_dir: Optional[Path] = None,
     Args:
         yaml_name: name of YAML file in `olf_config_dir`
 
-        olf_config_dir: defaults to `~/src/tom_olfactometer_configs`
+        olf_config_dir: defaults to output of `get_olf_config_dir`
 
         default_solvent: if None, NaN in 'solvent' column will not be filled in. else,
             will be filled in with this value (adding this column if necessary).
     """
     if olf_config_dir is None:
-        olf_config_dir = Path.home() / 'src/tom_olfactometer_configs'
+        olf_config_dir = get_olf_config_dir()
 
     input_yaml = olf_config_dir / yaml_name
     data = olf.load_input_yaml(input_yaml)['odors']
@@ -8758,14 +8773,19 @@ def fill_to_hemibrain(df: pd.DataFrame, value=np.nan, *, verbose=False) -> pd.Da
 
 
 # TODO also return indicator (to print in all_corr..._plots) (or compute there?)
-def most_recent_GH146_output_dir():
+def most_recent_GH146_output_dir() -> Optional[Path]:
     """Returns most recently modified `GH146_<indicator>` output dir, under current dir.
+
+    Returns None if there are no such directories.
     """
     # cwd is where output dirs should be created (see driver_indicator_output_dir)
     #
     # TODO refactor to use something like output_dir2driver (but for indicator), and if
     # it fails exclude those (instead of manually checking # parts here too)
     dirs = [x for x in Path.cwd().glob('GH146_*/') if x.name.count('_') == 1]
+    if len(dirs) == 0:
+        return None
+
     # TODO warn if it's not 'GH146_6f'?
     return sorted(dirs, key=util.most_recent_contained_file_mtime)[-1]
 
@@ -8791,6 +8811,12 @@ def get_gh146_glomeruli() -> Optional[Set[str]]:
         return _gh146_glomeruli
 
     gh146_output_dir = most_recent_GH146_output_dir()
+    if gh146_output_dir is None:
+        warn(f'no GH146_<indicator> output directory in {Path.cwd()}. can not generate '
+            'plots restricted to GH146 glomeruli! run al-analysis on the GH146 data '
+            'first (see reproducing.md), if you want them.'
+        )
+        return None
 
     # TODO factor out? hong2p.util even?
     def _fmt_rel_path(p):
@@ -9412,13 +9438,15 @@ def acrossfly_response_matrix_plots(trial_df: pd.DataFrame, across_fly_ijroi_dir
             # `driver == 'GH146'? (maybe in main or something tho?)??
             if driver in orn_drivers:
                 gh146_glomeruli = get_gh146_glomeruli()
-                gh146_only_diag_and_panel_df = diag_and_panel_df.loc[:,
-                    diag_and_panel_df.columns.get_level_values('roi'
-                        ).isin(gh146_glomeruli)
-                ]
-                response_matrix_plots(panel_ijroi_dir, gh146_only_diag_and_panel_df,
-                    'gh146-only_with-diags'
-                )
+                # (None if there are no GH146 outputs)
+                if gh146_glomeruli is not None:
+                    gh146_only_diag_and_panel_df = diag_and_panel_df.loc[:,
+                        diag_and_panel_df.columns.get_level_values('roi'
+                            ).isin(gh146_glomeruli)
+                    ]
+                    response_matrix_plots(panel_ijroi_dir, gh146_only_diag_and_panel_df,
+                        'gh146-only_with-diags'
+                    )
                 # TODO should i be making my own correlation plots here (w/o
                 # diags)? or also hand off to remy? (currently doing from outputs i sent
                 # remy, in separate script under scripts/ dir)
@@ -11022,24 +11050,11 @@ def main():
         rest_df = df[object_or_bool_cols]
         # could do this for all columns, but don't think these values give me more than
         # just extra noise for any columns in range_df.
-        #
-        # TODO TODO fix: (delete? how to repro?)
-        # ./al_analysis.py -d pebbled -n 6f -t 2023-11-29 -e 2023-11-29 -s model,corr,intensity -v -i ijroi
-
-        # ...
-        # writing pebbled_6f/methods_by-recording_no-ffill_panel-sort.csv
-        # Uncaught exception
-        # Traceback (most recent call last):
-        #   File "./al_analysis.py", line 13241, in <module>
-        #     main()
-        #   File "./al_analysis.py", line 11382, in main
-        #     save_method_csvs(unfilled_method_df, '_no-ffill')
-        #   File "./al_analysis.py", line 11371, in save_method_csvs
-        #     unique_vals = rest_df.apply(lambda x: x.unique()).to_frame('unique_vals').T
-        #   File "/home/tom/src/al_analysis/venv/lib/python3.8/site-packages/pandas/core/generic.py", line 5478, in __getattr__
-        #     return object.__getattribute__(self, name)
-        # AttributeError: 'DataFrame' object has no attribute 'to_frame'
-        unique_vals = rest_df.apply(lambda x: x.unique()).to_frame('unique_vals').T
+        # not using rest_df.apply(...), as that returns a DataFrame (instead of a Series
+        # of arrays) when all columns have the same number of unique values
+        unique_vals = pd.Series({c: rest_df[c].unique() for c in rest_df.columns},
+            dtype=object
+        ).to_frame('unique_vals').T
 
         # all lim_df.columns will be before all unique_vals.columns
         summary_df = pd.concat([lim_df, unique_vals])
@@ -12720,300 +12735,304 @@ def main():
         # TODO filter stuff w/ 'fuzzy' in name?
         return get_unique_col(df, 'cid')
 
-    chem_id_cols = ['name', 'abbrev', 'cid']
+    save_odor_metadata = being_run_on_all_final_pebbled_data
+    olf_config_dir = get_olf_config_dir()
+    if save_odor_metadata and not olf_config_dir.is_dir():
+        warn(f'not saving odor_metadata.csv, because {olf_config_dir} does not exist! '
+            f'set ${OLF_CONFIG_DIR_ENV_VAR} to a clone of tom_olfactometer_configs (see '
+            'README)'
+        )
+        save_odor_metadata = False
 
-    my_name2remy = {
-        'isoamyl acetate': 'isopentyl acetate',
-        'B-citronellol': 'b-citronellol',
-        # Remy uses the name 'pentanoic acid' for this
-        'valeric acid': 'pentanoic acid',
+    if save_odor_metadata:
+        chem_id_cols = ['name', 'abbrev', 'cid']
 
-        # 'perfume' prefix was only ever for internal use really, to clarify
-        # supplier we got it from. same O-28 that both I used (for diagnostics)
-        # and Remy used (for our validation2 panel).
-        'perfume geosmin': 'geosmin',
-    }
+        my_name2remy = {
+            'isoamyl acetate': 'isopentyl acetate',
+            'B-citronellol': 'b-citronellol',
+            # Remy uses the name 'pentanoic acid' for this
+            'valeric acid': 'pentanoic acid',
 
-    remy_odor_metadata_dir = data_root / 'from_remy/2024-06-05'
-    panel2master_sheet = {
-        'megamat': 'Sheet1',
-        'validation2': 'validation2',
-    }
-    panel2sheets_to_skip = {
-        'megamat': (
-            # has a different CID For B-cit (8842, instead of 101977)
-            # TODO TODO which is correct tho?
-            # TODO TODO TODO probably DO use 8842. remy unclear on why she used other.
-            # 8842 is racemic/ambig stereochem, which matches what we ordered from sigma
-            # better.
-            'coconut_ids',
-
-            # only has fuzzy CIDs
-            'megamat17_fuzzy_cids',
-            # assuming strict CIDs are what I want, don't need mapping to fuzzy CIDs
-            'strict_2_fuzzy_cids',
-        ),
-        'validation2': (
-            'validation2_fuzzy_cids',
-            'validation2_fuzzy_cid_2_vcf_url',
-        ),
-    }
-    if verbose:
-        print()
-
-    odor_metadata_dfs = []
-    for panel, pdf in mean_df.groupby(level='panel', sort=False):
-        if verbose:
-            print(f'{panel=}')
-
-        my_abbrevs = {
-            olf.parse_odor_name(x) for x in pdf.index.get_level_values('odor1')
+            # 'perfume' prefix was only ever for internal use really, to clarify
+            # supplier we got it from. same O-28 that both I used (for diagnostics)
+            # and Remy used (for our validation2 panel).
+            'perfume geosmin': 'geosmin',
         }
 
-        # these don't seem to have InChI (some do actually, maybe just megamat?), but do
-        # have PubChem CID / SMILES / IsomericSMILES / etc.
-        remy_panel_odor_metadata = remy_odor_metadata_dir / f'{panel}.xlsx'
-        if remy_panel_odor_metadata.exists():
-            sheet2df = pd.read_excel(remy_panel_odor_metadata, sheet_name=None)
+        remy_odor_metadata_dir = data_root / 'from_remy/2024-06-05'
+        panel2master_sheet = {
+            'megamat': 'Sheet1',
+            'validation2': 'validation2',
+        }
+        panel2sheets_to_skip = {
+            'megamat': (
+                # has a different CID For B-cit (8842, instead of 101977)
+                # TODO TODO which is correct tho?
+                # TODO TODO TODO probably DO use 8842. remy unclear on why she used other.
+                # 8842 is racemic/ambig stereochem, which matches what we ordered from sigma
+                # better.
+                'coconut_ids',
 
-            master_sheet_name = panel2master_sheet[panel]
-            df = sheet2df[master_sheet_name]
+                # only has fuzzy CIDs
+                'megamat17_fuzzy_cids',
+                # assuming strict CIDs are what I want, don't need mapping to fuzzy CIDs
+                'strict_2_fuzzy_cids',
+            ),
+            'validation2': (
+                'validation2_fuzzy_cids',
+                'validation2_fuzzy_cid_2_vcf_url',
+            ),
+        }
+        if verbose:
+            print()
 
-            abbrev_col = get_abbrev_col(df)
-            assert abbrev_col is not None
+        odor_metadata_dfs = []
+        for panel, pdf in mean_df.groupby(level='panel', sort=False):
+            if verbose:
+                print(f'{panel=}')
 
-            sheet_abbrevs = set(df[abbrev_col])
-            assert sheet_abbrevs == my_abbrevs
+            my_abbrevs = {
+                olf.parse_odor_name(x) for x in pdf.index.get_level_values('odor1')
+            }
 
-            cid_col = get_cid_col(df)
-            assert cid_col is not None
+            # these don't seem to have InChI (some do actually, maybe just megamat?), but do
+            # have PubChem CID / SMILES / IsomericSMILES / etc.
+            remy_panel_odor_metadata = remy_odor_metadata_dir / f'{panel}.xlsx'
+            if remy_panel_odor_metadata.exists():
+                sheet2df = pd.read_excel(remy_panel_odor_metadata, sheet_name=None)
 
-            abbrev2cid = dict(zip(df[abbrev_col], df[cid_col]))
+                master_sheet_name = panel2master_sheet[panel]
+                df = sheet2df[master_sheet_name]
 
-            name_col_opts = ('olfactometer_name', 'name')
-            name_col = None
-            for n in name_col_opts:
-                if n in df.columns:
-                    name_col = n
-                    break
+                abbrev_col = get_abbrev_col(df)
+                assert abbrev_col is not None
 
-            assert name_col is not None
-            # this one has both 'name' and 'olfactometer_name' columns
-            if panel != 'validation2':
-                assert not any(x in df.columns for x in name_col_opts if x != name_col)
+                sheet_abbrevs = set(df[abbrev_col])
+                assert sheet_abbrevs == my_abbrevs
 
-            # TODO delete? convert to assertion?
-            else:
-                # TODO where did each of these come from?
-                print('diff names:')
-                print(df.loc[df['olfactometer_name'] != df['name'],
-                    ['name', 'olfactometer_name']
-                ])
-                # TODO assert name and olfactometer_name cols equal
-                #import ipdb; ipdb.set_trace()
+                cid_col = get_cid_col(df)
+                assert cid_col is not None
 
-            abbrev2name = dict(zip(df[abbrev_col], df[name_col]))
+                abbrev2cid = dict(zip(df[abbrev_col], df[cid_col]))
 
-            # TODO rename odf->other_df when done
-            for sheet_name, odf in sheet2df.items():
-                if sheet_name == master_sheet_name:
-                    continue
+                name_col_opts = ('olfactometer_name', 'name')
+                name_col = None
+                for n in name_col_opts:
+                    if n in df.columns:
+                        name_col = n
+                        break
 
-                if verbose:
-                    print(f'{sheet_name=}')
+                assert name_col is not None
+                # this one has both 'name' and 'olfactometer_name' columns
+                if panel != 'validation2':
+                    assert not any(x in df.columns for x in name_col_opts if x != name_col)
 
-                sheets_to_skip = panel2sheets_to_skip[panel]
-                if sheet_name in sheets_to_skip:
-                    continue
+                # TODO delete? convert to assertion?
+                else:
+                    # TODO where did each of these come from?
+                    print('diff names:')
+                    print(df.loc[df['olfactometer_name'] != df['name'],
+                        ['name', 'olfactometer_name']
+                    ])
+                    # TODO assert name and olfactometer_name cols equal
+                    #import ipdb; ipdb.set_trace()
 
-                other_abbrev_col = get_abbrev_col(odf)
-                other_cid_col = get_cid_col(odf)
+                abbrev2name = dict(zip(df[abbrev_col], df[name_col]))
 
-                if other_cid_col is None:
+                # TODO rename odf->other_df when done
+                for sheet_name, odf in sheet2df.items():
+                    if sheet_name == master_sheet_name:
+                        continue
+
                     if verbose:
-                        print('missing CID col! skipping!')
+                        print(f'{sheet_name=}')
+
+                    sheets_to_skip = panel2sheets_to_skip[panel]
+                    if sheet_name in sheets_to_skip:
+                        continue
+
+                    other_abbrev_col = get_abbrev_col(odf)
+                    other_cid_col = get_cid_col(odf)
+
+                    if other_cid_col is None:
+                        if verbose:
+                            print('missing CID col! skipping!')
+                            print()
+
+                        continue
+
+                    # assuming abbrev -> name mappings don't need to be checked against
+                    # master sheet.
+
+                    other_abbrev2cid = dict(zip(odf[other_abbrev_col], odf[other_cid_col]))
+                    try:
+                        assert abbrev2cid == other_abbrev2cid
+                        if verbose:
+                            print('abbrev->cid map matched master sheet!')
+                    except:
+                        # NOTE: no longer reached after ignoring sheet that had 8842 for
+                        # b-cit, but i'm also manually forcing that CID below
+
+                        assert set(odf[other_abbrev_col]) == set(df[abbrev_col])
+
+                        print('mismatching CIDs:')
+                        for k, v in other_abbrev2cid.items():
+                            if k not in abbrev2cid:
+                                print(f'{k} not in abbrev2cid!')
+                                continue
+
+                            v0 = abbrev2cid[k]
+                            if v0 != v:
+                                print(f'{k}: master={v0}, other={v}')
+                                print(pubchem_url(v0))
+                                print(pubchem_url(v))
+
+                        # TODO fix
+                        import ipdb; ipdb.set_trace()
+
+                    if verbose:
                         print()
 
-                    continue
+                # TODO assert name == olfactometer_name for all (otherwise pick one)
+                # (they aren't, but not sure it matters. would need to check against
+                # supplier part numbers probably.)
+                # (checked all CIDs by going from product pages, so names from pubchem /
+                # product pages might be more accurate, but they can always go from CIDs
+                # themselves at least)
 
-                # assuming abbrev -> name mappings don't need to be checked against
-                # master sheet.
+                # TODO TODO also include InChI column, and MolecularWeight
+                rename_dict = {
+                    name_col: 'name',
+                    abbrev_col: 'abbrev',
+                    cid_col: 'cid',
+                    # NOTE: only megamat XLSX has InChI column. validation2 file seems to
+                    # not have it in any sheet (nevermind, even megamat only has it in
+                    # megamat17_2_strict_lotus sheet, which i'm not currently using)
+                    #'InChI': 'inchi',
+                    # TODO TODO clarify units of this, or at least check against pubchem
+                    'MolecularWeight': 'molecular_weight',
+                }
+                keep_cols = [c for c in df.columns if c in rename_dict]
+                # TODO need to subset rename_dict here too?
+                df = df[keep_cols].rename(columns=rename_dict)
+                # where is inchi column going (oh, it was only in megamat XLSX, and only in
+                # megamat17_2_strict_lotus sheet, which is not what i was using)
 
-                other_abbrev2cid = dict(zip(odf[other_abbrev_col], odf[other_cid_col]))
-                try:
-                    assert abbrev2cid == other_abbrev2cid
-                    if verbose:
-                        print('abbrev->cid map matched master sheet!')
-                except:
-                    # NOTE: no longer reached after ignoring sheet that had 8842 for
-                    # b-cit, but i'm also manually forcing that CID below
+                panel_odor_metadata = load_olf_input_yaml(f'{panel}.yaml')
 
-                    assert set(odf[other_abbrev_col]) == set(df[abbrev_col])
+                # not sure why this line was triggering this pylint error-level code.
+                # "E1120: No value for argument 'new' in method call"
+                # pandas docs (for version 1.3, since i'm using 1.3.1 at time of testing)
+                # don't seem to have a 'new' argument pylint is talking about.
+                # pylint: disable-next=no-value-for-parameter
+                panel_odor_metadata['name'] = panel_odor_metadata.name.replace(my_name2remy)
 
-                    print('mismatching CIDs:')
-                    for k, v in other_abbrev2cid.items():
-                        if k not in abbrev2cid:
-                            print(f'{k} not in abbrev2cid!')
-                            continue
+                # NOTE: no 'cid' column in these (except my own
+                # 'glomeruli_diagnostics.yaml', loaded below)
+                panel_odor_metadata = panel_odor_metadata[['name', 'abbrev', 'solvent']]
 
-                        v0 = abbrev2cid[k]
-                        if v0 != v:
-                            print(f'{k}: master={v0}, other={v}')
-                            print(pubchem_url(v0))
-                            print(pubchem_url(v))
+                assert set(panel_odor_metadata.name) == set(df.name)
+                assert set(panel_odor_metadata.abbrev) == set(df.abbrev)
 
-                    # TODO fix
-                    import ipdb; ipdb.set_trace()
+                len_before = len(df)
+
+                df = df.merge(panel_odor_metadata, on=['name', 'abbrev'])
+                assert len(df) == len_before
 
                 if verbose:
                     print()
 
-            # TODO assert name == olfactometer_name for all (otherwise pick one)
-            # (they aren't, but not sure it matters. would need to check against
-            # supplier part numbers probably.)
-            # (checked all CIDs by going from product pages, so names from pubchem /
-            # product pages might be more accurate, but they can always go from CIDs
-            # themselves at least)
-
-            # TODO TODO also include InChI column, and MolecularWeight
-            rename_dict = {
-                name_col: 'name',
-                abbrev_col: 'abbrev',
-                cid_col: 'cid',
-                # NOTE: only megamat XLSX has InChI column. validation2 file seems to
-                # not have it in any sheet (nevermind, even megamat only has it in
-                # megamat17_2_strict_lotus sheet, which i'm not currently using)
-                #'InChI': 'inchi',
-                # TODO TODO clarify units of this, or at least check against pubchem
-                'MolecularWeight': 'molecular_weight',
-            }
-            keep_cols = [c for c in df.columns if c in rename_dict]
-            # TODO need to subset rename_dict here too?
-            df = df[keep_cols].rename(columns=rename_dict)
-            # where is inchi column going (oh, it was only in megamat XLSX, and only in
-            # megamat17_2_strict_lotus sheet, which is not what i was using)
-
-            panel_odor_metadata = load_olf_input_yaml(f'{panel}.yaml')
-
-            # not sure why this line was triggering this pylint error-level code.
-            # "E1120: No value for argument 'new' in method call"
-            # pandas docs (for version 1.3, since i'm using 1.3.1 at time of testing)
-            # don't seem to have a 'new' argument pylint is talking about.
-            # pylint: disable-next=no-value-for-parameter
-            panel_odor_metadata['name'] = panel_odor_metadata.name.replace(my_name2remy)
-
-            # NOTE: no 'cid' column in these (except my own
-            # 'glomeruli_diagnostics.yaml', loaded below)
-            panel_odor_metadata = panel_odor_metadata[['name', 'abbrev', 'solvent']]
-
-            assert set(panel_odor_metadata.name) == set(df.name)
-            assert set(panel_odor_metadata.abbrev) == set(df.abbrev)
-
-            len_before = len(df)
-
-            df = df.merge(panel_odor_metadata, on=['name', 'abbrev'])
-            assert len(df) == len_before
-
-            if verbose:
-                print()
-
-        else:
-            # TODO reorganize code to do this earlier in loop, and try to reduce overall
-            # nesting
-            if panel != diag_panel_str:
-                warn(f'not including {panel=} in odor metadata CSV')
-                continue
-            #
-
-            # TODO also use this for defining target glomeruli (elsewhere)? or do i also
-            # have those in output yamls? how am i handling now?
-            df = load_olf_input_yaml('glomeruli_diagnostics.yaml')
-            df = df[chem_id_cols + ['solvent']].copy()
-
-            # also implies no missing (b/c then dtype would be float / object)
-            assert df.cid.dtype == int
-
-            df['abbrev'] = df.abbrev.map(lambda x: my_abbrev2remy.get(x, x))
-            yaml_abbrevs = set(df.abbrev)
-
-            data_abbrevs = {
-                olf.parse_odor_name(x)
-                for x in mean_df.loc[diag_panel_str].index.get_level_values('odor1')
-            }
-            if drop_diag_panel_ms:
-                assert data_abbrevs - yaml_abbrevs == set()
-                assert yaml_abbrevs - data_abbrevs == {'ms'}
             else:
-                # TODO fix
-                try:
-                    assert data_abbrevs == yaml_abbrevs
-                # TODO delete
-                except:
-                    # TODO what caused this?
-                    # ipdb> data_abbrevs - yaml_abbrevs
-                    # {'HCl'}
-                    # ipdb> yaml_abbrevs - data_abbrevs
-                    # set()
-                    print()
-                    print(f'{data_abbrevs=}')
-                    print(f'{yaml_abbrevs=}')
-                    #import ipdb; ipdb.set_trace()
+                # TODO reorganize code to do this earlier in loop, and try to reduce overall
+                # nesting
+                if panel != diag_panel_str:
+                    warn(f'not including {panel=} in odor metadata CSV')
+                    continue
                 #
 
-            df['name'] = df.name.replace(my_name2remy)
+                # TODO also use this for defining target glomeruli (elsewhere)? or do i also
+                # have those in output yamls? how am i handling now?
+                df = load_olf_input_yaml('glomeruli_diagnostics.yaml')
+                df = df[chem_id_cols + ['solvent']].copy()
 
-        odor_metadata_dfs.append(df)
+                # also implies no missing (b/c then dtype would be float / object)
+                assert df.cid.dtype == int
 
-    odor_metadata = pd.concat(odor_metadata_dfs, ignore_index=True)
+                df['abbrev'] = df.abbrev.map(lambda x: my_abbrev2remy.get(x, x))
+                yaml_abbrevs = set(df.abbrev)
 
-    cid_corrections = {
-        # for both of these, I'm pretty confident in the CIDs.
-        # for each, I did: supplier part no. -> CAS -> CID.
-        # not sure how Remy got hers, and don't think she had a better reason.
-        #
-        # geosmin
-        29746: 1213,
-        # b-cit
-        101977: 8842,
+                data_abbrevs = {
+                    olf.parse_odor_name(x)
+                    for x in mean_df.loc[diag_panel_str].index.get_level_values('odor1')
+                }
+                if drop_diag_panel_ms:
+                    assert data_abbrevs - yaml_abbrevs == set()
+                    assert yaml_abbrevs - data_abbrevs == {'ms'}
+                else:
+                    # TODO fix
+                    try:
+                        assert data_abbrevs == yaml_abbrevs
+                    # TODO delete
+                    except:
+                        # TODO what caused this?
+                        # ipdb> data_abbrevs - yaml_abbrevs
+                        # {'HCl'}
+                        # ipdb> yaml_abbrevs - data_abbrevs
+                        # set()
+                        print()
+                        print(f'{data_abbrevs=}')
+                        print(f'{yaml_abbrevs=}')
+                        #import ipdb; ipdb.set_trace()
+                    #
 
-        # menthone (manual CID is a mixture of isomers, from Fischer part AAA1766518
-        # -> CID they list directly on product page)
-        26447: 6986,
+                df['name'] = df.name.replace(my_name2remy)
 
-        # (-)-alpha-pinene. Remy thinks she used 4-23 (Sigma 80599-1ML -> 7785-26-4 ->
-        # 440968), not (racemic?) F-5 (Sigma 147524 -> 80-56-8 -> 6654).
-        6654: 440968,
-    }
-    if being_run_on_all_final_pebbled_data:
+            odor_metadata_dfs.append(df)
+
+        odor_metadata = pd.concat(odor_metadata_dfs, ignore_index=True)
+
+        cid_corrections = {
+            # for both of these, I'm pretty confident in the CIDs.
+            # for each, I did: supplier part no. -> CAS -> CID.
+            # not sure how Remy got hers, and don't think she had a better reason.
+            #
+            # geosmin
+            29746: 1213,
+            # b-cit
+            101977: 8842,
+
+            # menthone (manual CID is a mixture of isomers, from Fischer part AAA1766518
+            # -> CID they list directly on product page)
+            26447: 6986,
+
+            # (-)-alpha-pinene. Remy thinks she used 4-23 (Sigma 80599-1ML -> 7785-26-4 ->
+            # 440968), not (racemic?) F-5 (Sigma 147524 -> 80-56-8 -> 6654).
+            6654: 440968,
+        }
         assert all(x in set(odor_metadata.cid) for x in cid_corrections.keys())
 
-    odor_metadata['cid'] = odor_metadata.cid.replace(cid_corrections)
+        odor_metadata['cid'] = odor_metadata.cid.replace(cid_corrections)
 
-    assert (set(odor_metadata.columns) - set(chem_id_cols + ['solvent']) <=
-        {'molecular_weight', 'inchi'}
-    )
-    n_unique_including_solvent = len(odor_metadata.drop_duplicates())
-    # TODO delete
-    #breakpoint()
-    #
-    # assuming 'solvent' same for unique combination of preceding 3 cols.
-    odor_metadata = odor_metadata.drop_duplicates(subset=chem_id_cols,
-        ignore_index=True
-    )
-    assert not any(odor_metadata[c].duplicated().any() for c in chem_id_cols)
-    # NOTE: at one point this was failing just b/c NaN molecular_weight values (for
-    # diagnostic panel data, presumably)
-    # to check that one odor doesn't have 2 diff solvents listed.
-    assert len(odor_metadata) == n_unique_including_solvent
-
-    odor_metadata['pubchem_url'] = odor_metadata.cid.map(pubchem_url)
-
-    # TODO also only compute above odor_metadata if this is true? not used below...
-    if being_run_on_all_final_pebbled_data:
-        to_csv(odor_metadata, output_root / 'odor_metadata.csv', index=False)
+        assert (set(odor_metadata.columns) - set(chem_id_cols + ['solvent']) <=
+            {'molecular_weight', 'inchi'}
+        )
+        n_unique_including_solvent = len(odor_metadata.drop_duplicates())
         # TODO delete
-        breakpoint()
+        #breakpoint()
         #
+        # assuming 'solvent' same for unique combination of preceding 3 cols.
+        odor_metadata = odor_metadata.drop_duplicates(subset=chem_id_cols,
+            ignore_index=True
+        )
+        assert not any(odor_metadata[c].duplicated().any() for c in chem_id_cols)
+        # NOTE: at one point this was failing just b/c NaN molecular_weight values (for
+        # diagnostic panel data, presumably)
+        # to check that one odor doesn't have 2 diff solvents listed.
+        assert len(odor_metadata) == n_unique_including_solvent
+
+        odor_metadata['pubchem_url'] = odor_metadata.cid.map(pubchem_url)
+
+        to_csv(odor_metadata, output_root / 'odor_metadata.csv', index=False)
 
     # only have 14/54 hemibrain glomeruli that we never find via consensus:
     # ipdb> ( ~(mean_df.isna() | (mean_df == 0) ).all() ).sum()

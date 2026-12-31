@@ -22,7 +22,7 @@ from matplotlib.backend_bases import MouseButton
 
 from hong2p import util, olf, viz
 from hong2p.pandas import addlevel, df_map
-from hong2p.roi import extract_traces_bool_masks, ijroi_masks
+from hong2p.roi import extract_traces_bool_masks, ijroi_masks, is_ijroi_named
 from hong2p.types import Pathlike
 from drosolf import orns
 
@@ -703,7 +703,7 @@ def load_and_plot(args):
 
         # So that if it's just a numbered ROI like '5', it doesn't pull up all the
         # 'DM5',etc data for comparison.
-        if not al.is_ijroi_named(new_roi_name):
+        if not is_ijroi_named(new_roi_name):
             compare = False
         else:
             # TODO TODO delete? or fix so this branch actually only worked when i wanted

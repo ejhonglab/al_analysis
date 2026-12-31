@@ -126,6 +126,11 @@ Set the environment variables `HONG2P_DATA` and/or `HONG_NAS` and (optional)
   directory, again immediately under it. Analysis intermediates will be saved to a
   directory `analysis_intermediates`, which will be created under this directory.
 
+- `$OLF_CONFIG_DIR` (optional) should contain the olfactometer input YAMLs, as in
+  [`tom_olfactometer_configs`](https://github.com/tom-f-oconnell/tom_olfactometer_configs).
+  Defaults to `~/src/tom_olfactometer_configs`. Only used to write `odor_metadata.csv`,
+  when analyzing all of the final pebbled data (skipped, with a warning, if missing).
+
 
 #### Setting up link to Google sheet with metadata
 

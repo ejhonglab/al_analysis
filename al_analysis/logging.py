@@ -5,6 +5,7 @@ Logging shared by al_analysis.py and plot_roi[_util].py
 
 import atexit
 import logging
+from multiprocessing import set_start_method
 from pathlib import Path
 import shlex
 import sys
@@ -49,7 +50,8 @@ def init_logger(module_name: Optional[str], script_path: Pathlike, *,
 
     If `verbose=True`, will print to stderr which file we are logging to.
 
-    If `multiprocessing=True`, also installs `multiprocessing_logging` handler.
+    If `multiprocessing=True`, also installs `multiprocessing_logging` handler (and, on
+    Linux, sets the multiprocessing start method to 'fork', which it needs).
     """
     # TODO rename to logger_name or name if i'm also sometimes hardcoding it (as in
     # plot_roi.py now)
@@ -185,6 +187,12 @@ def init_logger(module_name: Optional[str], script_path: Pathlike, *,
     # (as plot_roi_util.py does for plotting)
     # TODO even work without only using one Pool?
     if multiprocessing:
+        # multiprocessing_logging only works with (and asserts we are using) 'fork', which
+        # is not the default on Linux as of Python 3.14. Our own multiprocessing code also
+        # relies on it (e.g. for module-level state set in main).
+        if sys.platform.startswith('linux'):
+            set_start_method('fork', force=True)
+
         # TODO TODO this only work w/ root logger? if so, may need to delete
         install_mp_handler()
 
