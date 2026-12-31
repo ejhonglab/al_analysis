@@ -23,6 +23,11 @@ NOTE: add `-s` to any of the following to ensure no across-fly steps are skipped
 The default skipped steps should be mentioned in the `-s` section of the
 `al-analysis -h` output.
 
+NOTE: add `-R` to calculate responses with the mean (as for Remy's paper), instead of the
+current default (`sign_preserving_maxabs`). `response_stat_fn_name` in
+`response_calc_params.json` (in the same folder as the output CSVs) says which one was
+used.
+
 
 megamat:
 - all pebbled data (9 flies):
@@ -60,6 +65,9 @@ megamat:
   ```
   al-analysis -d GH146 -n 6f -t 2023-06-22 -e 2023-07-28
   ```
+
+  NOTE: existing `GH146_6f/ij_roi_stats.csv` (from 2026-08-14) was made with `-R`, so
+  needs that added to be reproduced.
 
 
 validation2:

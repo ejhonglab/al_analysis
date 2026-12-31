@@ -206,17 +206,26 @@ def sign_preserving_maxabs(x):
     return df.values.flatten()
 
 
-# NOTE: need to manually switch between these two values depending on whether you want
-# to use `al-analysis`'s `-R/--repro-paper-models` CLI argument
-#
-# use this value by default (all new analysis; except when using -R)
-response_stat_fn = sign_preserving_maxabs
-#
-# use this value for -R
-#
-# mean was what I had used for a while (also with n_volumes_for_response=2, I believe),
-# including to generate Remy-paper outputs, and inputs to modelling for that.
-#response_stat_fn = np.mean
+# if this environment variable is 'mean', will use mean instead of the default below.
+# `al-analysis -R/--repro-remy-paper` sets this, and then starts over (since a lot is
+# defined from this at import time, e.g. plot labels and default arguments).
+response_stat_env_var = 'AL_ANALYSIS_RESPONSE_STAT'
+
+_response_stat = os.environ.get(response_stat_env_var, '')
+if _response_stat == '':
+    # for all new analysis (except when using -R)
+    response_stat_fn = sign_preserving_maxabs
+
+elif _response_stat == 'mean':
+    # mean was what I had used for a while (also with n_volumes_for_response=2, I
+    # believe), including to generate Remy-paper outputs, and inputs to modelling for
+    # that.
+    response_stat_fn = np.mean
+
+else:
+    raise ValueError(f"{response_stat_env_var} must be 'mean' or unset. got: "
+        f'{_response_stat!r}'
+    )
 
 if response_stat_fn != sign_preserving_maxabs:
     warn('al_util.response_stat_fn is not the standard sign_preserving_maxabs!')

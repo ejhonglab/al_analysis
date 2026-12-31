@@ -869,3 +869,36 @@ def test_roi_matrix_plots_with_few_rois(tmp_path, n_rois):
         fig = al_util.plot_n(df, title='GH146>8m (n<=8)\nsample size (n)')
         fig.savefig(tmp_path / 'test_n.pdf')
         plt.close(fig)
+
+
+def test_repro_remy_paper_uses_mean(monkeypatch):
+    """`al-analysis -R` should start over, with the mean as response statistic.
+    """
+    from al_analysis import al_analysis as ala, al_util
+
+    class Restarted(Exception):
+        pass
+
+    def execv(path, argv):
+        raise Restarted(path, argv)
+
+    # so that monkeypatch also removes what main sets
+    monkeypatch.setenv(al_util.response_stat_env_var, '')
+    monkeypatch.setattr(os, 'execv', execv)
+    argv = ['al-analysis', '-d', 'GH146', '-R']
+    monkeypatch.setattr(sys, 'argv', argv)
+    with pytest.raises(Restarted) as err:
+        ala.main()
+
+    assert err.value.args == (sys.executable, [sys.executable] + argv)
+
+    # os.environ has what the restarted process would get
+    code = ('import inspect; from al_analysis import al_analysis as ala; '
+        'stat = inspect.signature(ala.compute_trial_stats).parameters["stat"].default; '
+        'print(ala.response_calc_params["response_stat_fn_name"], stat.__name__, '
+        'ala.mean_response_desc)'
+    )
+    out = subprocess.run([sys.executable, '-c', code], check=True,
+        stdout=subprocess.PIPE, universal_newlines=True
+    ).stdout.splitlines()[-1]
+    assert out.startswith('mean mean mean')

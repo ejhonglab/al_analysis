@@ -102,8 +102,9 @@ from hong2p.viz import (diverging_cmap, diverging_cmap_kwargs, cluster_rois, plo
 )
 from al_analysis.al_util import (data_root, cmap, plot_all_roi_mean_responses,
     plot_n_per_odor_and_glom, get_gsheet_metadata, zscore_traces_per_recording,
-    sort_concs, sort_fly_roi_cols, fly_roi_id, response_stat_fn, roimean_plot_kws,
-    roi_plot_kws, count_n_per_odor_and_glom, format_panel, roi_label, mean_response_desc
+    sort_concs, sort_fly_roi_cols, fly_roi_id, response_stat_fn, response_stat_env_var,
+    roimean_plot_kws, roi_plot_kws, count_n_per_odor_and_glom, format_panel, roi_label,
+    mean_response_desc
 )
 from al_analysis import al_util
 # (the model step's `model_mb_responses`, from pyolfsysm, is imported by
@@ -10206,13 +10207,10 @@ def main():
     # TODO rename to repro-paper or something (since also special casing for repro-ing
     # ijroi plots)
     parser.add_argument('-R', '--repro-remy-paper', action='store_true',
-        # NOTE: doesn't actually change response calc statistic
-        # (al_util.response_stat_fn), just asserts we are using the old one... changing
-        # it would require a lot of refactoring of code back to here, so just using that
-        # hack for now
         help='Changes response calc statistic to old mean (from newer '
-        '`sign_preserving_maxabs`), for purposes of computing dF/F -> est spike delta '
-        'function (on megamat + validation2 data). Also sets repro_remy_paper=True in '
+        '`sign_preserving_maxabs`), e.g. for purposes of computing dF/F -> est spike '
+        'delta function (on megamat + validation2 data). Also sets '
+        'repro_remy_paper=True in '
         'call to model_mb_responses. Will still require at least two calls to '
         'al-analysis (one to regenerate ROI outputs, using old response calc, and fit '
         'dF/F -> est spike delta fn from that), and another to run model on just '
@@ -10291,18 +10289,18 @@ def main():
 
     repro_remy_paper = args.repro_remy_paper
     if repro_remy_paper:
-        warn('current al_util.response_stat_fn is old mean! should be changed back to '
-            'newer sign_preserving_maxabs once done with -R/--repro-paper-models'
-        )
-        assert response_stat_fn_name == 'mean', (
-            'should be using old `response_stat_fn = mean` in `al_analysis.al_util`, '
-            'when -R/--repro-paper-models is passed. please manually change this '
-            'variable in the code.'
-        )
+        if response_stat_fn_name != 'mean':
+            # too much is defined from response_stat_fn at import time to change it here
+            # (see al_util.response_stat_env_var), so starting over with it set.
+            os.environ[response_stat_env_var] = 'mean'
+            sys.stdout.flush()
+            sys.stderr.flush()
+            os.execv(sys.executable, [sys.executable] + sys.argv)
+
     else:
         assert response_stat_fn_name == 'sign_preserving_maxabs', (
-            'should be using newer `response_stat_fn = sign_preserving_maxabs` in '
-            '`al_analysis.al_util`. please manually change this code back.'
+            f'{response_stat_env_var} should only be set by -R/--repro-remy-paper. '
+            'please unset it.'
         )
 
     del parser, args
