@@ -42,4 +42,8 @@ comparisons across a fly's recordings), before doing the work. When one is fixed
 BUGS.md, and say that hong-data's `app/extract.py` (which reproduces the current numbers
 exactly with its response window set to 2 volumes, and is tested to) must change with it.
 
+late_responses.md describes which glomeruli still respond, dip or rebound after the odor
+pulse, which the usual responses (first two volumes) leave out, and that single late peaks are
+mostly noise.
+
 @AGENTS.md
