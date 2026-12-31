@@ -13081,17 +13081,20 @@ def main():
         assert (set(odor_metadata.columns) - set(chem_id_cols + ['solvent']) <=
             {'molecular_weight', 'inchi'}
         )
+        # these are only in some of the panels' inputs, so an odor in two panels can be
+        # missing them in one
+        for c in ('molecular_weight', 'inchi'):
+            if c in odor_metadata.columns:
+                odor_metadata[c] = odor_metadata[c].fillna(
+                    odor_metadata.groupby(chem_id_cols)[c].transform('first')
+                )
+
         n_unique_including_solvent = len(odor_metadata.drop_duplicates())
-        # TODO delete
-        #breakpoint()
-        #
         # assuming 'solvent' same for unique combination of preceding 3 cols.
         odor_metadata = odor_metadata.drop_duplicates(subset=chem_id_cols,
             ignore_index=True
         )
         assert not any(odor_metadata[c].duplicated().any() for c in chem_id_cols)
-        # NOTE: at one point this was failing just b/c NaN molecular_weight values (for
-        # diagnostic panel data, presumably)
         # to check that one odor doesn't have 2 diff solvents listed.
         assert len(odor_metadata) == n_unique_including_solvent
 
