@@ -4919,8 +4919,11 @@ def process_recording(date_and_fly_num, thor_image_and_sync_dir, shared_state=No
     # NOTE: there is actually a small difference. not sure which might be more accurate.
     # the difference is probably smaller than anything that might matter.
     # e.g. width_um=95.58 vs x_fov_um=95.616
-    assert np.isclose(width_um, x_fov_um, rtol=.001)
-    assert np.isclose(height_um, y_fov_um, rtol=.001)
+    #
+    # atol because ThorImage rounds pixel size to 3 decimals (e.g. 2022-03-01/1 has
+    # width_um=84.96 vs x_fov_um=(192 * 0.443)=85.056)
+    assert np.isclose(width_um, x_fov_um, rtol=.001, atol=(.0005 * method_data['x']))
+    assert np.isclose(height_um, y_fov_um, rtol=.001, atol=(.0005 * method_data['y']))
     del width_um, height_um
 
     method_data['x_fov_um'] = x_fov_um
