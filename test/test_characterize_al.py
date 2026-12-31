@@ -814,3 +814,32 @@ def test_delta_f_over_f_zero_baseline():
         assert np.isnan(dff[-1, 0])
         assert np.isinf(dff[-1, 1])
         assert dff[-1, 2] == 1
+
+
+def test_existing_registration_without_suite2p(tmp_path, monkeypatch):
+    """An existing registration should be used w/o suite2p (or its default ops).
+    """
+    from al_analysis import al_analysis as ala
+
+    # makes `import suite2p` raise ImportError, whether or not it is installed
+    monkeypatch.setitem(sys.modules, 'suite2p', None)
+    monkeypatch.setattr(Path, 'home', lambda: tmp_path)
+
+    fly_dir = tmp_path / '2023-01-01' / '1'
+    tiffs = [fly_dir / 'diagnostics1' / 'flipped.tif']
+    suite2p_dir = fly_dir / 'suite2p_runs/0/suite2p'
+    suite2p_dir.mkdir(parents=True)
+    (fly_dir / 'suite2p').symlink_to('suite2p_runs/0/suite2p')
+
+    assert ala.register_recordings_together([tmp_path], tiffs, fly_dir)
+    assert (fly_dir / 'suite2p').resolve() == suite2p_dir.resolve()
+
+    # needs registration. should not leave any directories that look like a run.
+    fly_dir2 = tmp_path / '2023-01-01' / '2'
+    fly_dir2.mkdir()
+    monkeypatch.setattr(ala, 'load_default_ops', dict)
+    monkeypatch.setattr(ala.s2p, 'suite2p_params', lambda *args: dict())
+    with pytest.raises(ImportError, match='needs registration'):
+        ala.register_recordings_together([tmp_path], tiffs, fly_dir2)
+
+    assert list((fly_dir2 / 'suite2p_runs').iterdir()) == []

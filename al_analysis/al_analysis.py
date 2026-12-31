@@ -5854,8 +5854,6 @@ def register_recordings_together(thorimage_dirs, tiffs, fly_analysis_dir: Path,
 
     Returns whether registration was successful
     """
-    from suite2p import run_s2p
-
     global _rrt_printed_how_to_rerun
 
     # TODO TODO option to indicate we only care about suite2p motion correction, and
@@ -5868,23 +5866,6 @@ def register_recordings_together(thorimage_dirs, tiffs, fly_analysis_dir: Path,
     # input should be only one recordings data. how to be clear as to whether to use the
     # across run stuff vs single run stuff? just in the gsheet i suppose is fine.
     # (eh...)
-
-    ops = load_default_ops()
-
-    # TODO TODO assert we get the same value for all of these w/ stuff we are trying to
-    # register together? (for now just assuming first applies to the rest)
-    # TODO TODO or at least check all the shapes are compatible? maybe suite2p has a
-    # good enough error message already there tho...
-    data_specific_ops = s2p.suite2p_params(thorimage_dirs[0])
-    for k, v in data_specific_ops.items():
-        assert k in ops
-        ops[k] = v
-    # TODO TODO TODO try to cleanup suite2p dir (esp if we created it) if we ctrl-c
-    # before it finishes (as part of this, delete links if they would be broken by end
-    # of cleanup)
-
-    # Path objects don't work in suite2p for this variable.
-    ops['tiff_list'] = [str(x) for x in tiffs]
 
     # TODO if i manage to fix suite2p ops['save_folder'] (so all stuff gets written
     # there rather than everything but the registered binaries, which go to
@@ -5924,6 +5905,26 @@ def register_recordings_together(thorimage_dirs, tiffs, fly_analysis_dir: Path,
 
     # TODO TODO make sure we are deleting directories that are being written too if
     # suite2p is interrupted (or at least on the next run, which could be trickier)
+
+    # not needed to use an existing registration as-is (so neither suite2p, nor its
+    # default ops, need to be available in that case)
+    if rerun_old_param_registrations or existing_run_dir is None:
+        ops = load_default_ops()
+
+        # TODO TODO assert we get the same value for all of these w/ stuff we are trying
+        # to register together? (for now just assuming first applies to the rest)
+        # TODO TODO or at least check all the shapes are compatible? maybe suite2p has a
+        # good enough error message already there tho...
+        data_specific_ops = s2p.suite2p_params(thorimage_dirs[0])
+        for k, v in data_specific_ops.items():
+            assert k in ops
+            ops[k] = v
+        # TODO TODO TODO try to cleanup suite2p dir (esp if we created it) if we ctrl-c
+        # before it finishes (as part of this, delete links if they would be broken by end
+        # of cleanup)
+
+        # Path objects don't work in suite2p for this variable.
+        ops['tiff_list'] = [str(x) for x in tiffs]
 
     suite2p_dir = None
     max_seen_s2p_run_num = -1
@@ -6044,6 +6045,16 @@ def register_recordings_together(thorimage_dirs, tiffs, fly_analysis_dir: Path,
 
         symlink(suite2p_dir, suite2p_dir_link)
         assert suite2p_dir_link.resolve() == suite2p_dir
+
+    if suite2p_dir is None or overwrite:
+        # (before making any directories, in case suite2p is not installed)
+        try:
+            from suite2p import run_s2p
+        except ImportError as err:
+            raise ImportError(f'{shorten_path(fly_analysis_dir, 2)} needs registration, '
+                'which needs suite2p. see exact-requirements-py38.txt for the version to '
+                'install.'
+            ) from err
 
     if suite2p_dir is None:
         suite2p_run_num = max_seen_s2p_run_num + 1
