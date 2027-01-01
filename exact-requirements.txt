@@ -82,9 +82,8 @@ xarray==2026.9.0
 
 drosolf @ git+https://github.com/tom-f-oconnell/drosolf
 natmix @ git+https://github.com/ejhonglab/natmix
-# suite2p not currently installed in the newer-python environment (only imported inside
-# the few al_analysis.py functions that use it). see exact-requirements-py38.txt.
-#suite2p @ git+https://github.com/tom-f-oconnell/suite2p
+# suite2p (only imported inside the few al_analysis.py functions that use it) is in the
+# `suite2p` extra (pyproject.toml)
 
 # need no version specified here for install to work (otherwise will conflict w/
 # unspecified version in natmix library

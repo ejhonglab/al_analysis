@@ -43,6 +43,16 @@ delete the old `venv` directory (or conda environment) first.
    Without the model, the model step of `al-analysis` (`-s` without `model`) and
    `al_analysis.mb_model` stop with an error saying to install `al_analysis[model]`.
 
+   To analyze new flies, which are not registered (motion corrected) yet, also install
+   suite2p (`'.[model,suite2p]'` for both). It uses the suite2p options in
+   `~/.suite2p/ops/ops_user.npy`, saved with the button for that in suite2p's GUI (or
+   copied from another computer). The first line installs a version of PyTorch several GB
+   smaller, which is all registration needs:
+   ```
+   ./venv/bin/pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
+   ./venv/bin/pip install -e '.[suite2p]'
+   ```
+
 4. Run the commands from the venv (`./venv/bin/al-analysis -h`), or activate it first
    (`source venv/bin/activate`).
 
@@ -57,7 +67,7 @@ Python 3.8 (with pandas 1.5) is also supported: make the venv with `python3.8`, 
 cd ~/src/al_analysis
 git pull
 # installs requirements specified in exact-requirements.txt (via a reference to that file
-# in pyproject.toml); add [model] as above if it was installed with the model
+# in pyproject.toml); add [model] and/or [suite2p] as above if it was installed with them
 ./venv/bin/pip install -e .
 ```
 
@@ -114,10 +124,11 @@ are there other columns currently used? `ImageJ ROIs done`?
 Set the environment variables `HONG2P_DATA` and/or `HONG_NAS` and (optional)
 `HONG2P_FAST_DATA` appropriately:
 
-- `$HONG_NAS` should contain a directory `mb_team` directly under it.
+- `$HONG_NAS` should be where tensor is mounted (`/local/tensor` on hal, `/mnt/tensor` on
+  atlas). The tests that need data from tensor also use it.
 
-  - This `mb_team` directory should contain `raw_data` and `stimulus_data_files`
-    directly under it.
+  - Data is read from `Tom/2p_data` under it (or `mb_team`, as on the old NAS), which
+    should contain `raw_data` and `stimulus_data_files` directly under it.
 
   - You may also set `HONG2P_DATA` as a folder that contains `raw_data` and
     `stimulus_data_files` directly under it.
@@ -125,6 +136,12 @@ Set the environment variables `HONG2P_DATA` and/or `HONG_NAS` and (optional)
 - `$HONG2P_FAST_DATA` should contain a local copy of the data under a `raw_data`
   directory, again immediately under it. Analysis intermediates will be saved to a
   directory `analysis_intermediates`, which will be created under this directory.
+
+  - Each cache there is saved both as a pickle (`*.p`) and as netCDF (`*.nc`, which is
+    also HDF5) or JSON. The latter are used if available, as they can be read with any
+    version of Python (or without it). Older pickles are converted when they are read. If
+    one can't be, the warning has the commands to convert it. To convert all in a
+    directory: `./venv/bin/python -m hong2p.cache <directory>`.
 
 - `$OLF_CONFIG_DIR` (optional) should contain the olfactometer input YAMLs, as in
   [`tom_olfactometer_configs`](https://github.com/tom-f-oconnell/tom_olfactometer_configs).
@@ -202,3 +219,5 @@ olfsysm C++ code, are in olfsysm's `test/`, since 2026-11):
 ```
 QUICK=1 ./venv/bin/python -m pytest
 ```
+Those that need data from tensor are skipped if `HONG_NAS` (see above. defaults to
+`/local/tensor`) is not where it is mounted.

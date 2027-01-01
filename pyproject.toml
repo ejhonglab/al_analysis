@@ -36,6 +36,20 @@ model = [
     "interface_meta==2.0.1",
     "wrapt==2.5.1",
 ]
+# For registering (motion correcting) flies that do not have a registration yet. Not needed
+# to analyze flies already registered. My fork, as in exact-requirements-py38.txt. Pinned
+# for the newer python, as exact-requirements.txt is.
+suite2p = [
+    "suite2p @ git+https://github.com/tom-f-oconnell/suite2p",
+    "torch==2.16.0",
+    "scanimage-tiff-reader==1.4.1.4",
+    "sbxreader==0.2.3",
+    "paramiko==5.1.0",
+    "rastermap==1.0",
+    "numba==0.68.0",
+    "llvmlite==0.50.0",
+    "natsort==8.4.0",
+]
 dev = [
     # NOTE: keep >= pytest minversion below
     "pytest >= 8.3.5",

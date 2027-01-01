@@ -47,7 +47,8 @@ from tqdm import tqdm
 
 from drosolf import orns
 from hong2p import util, thor, viz, olf
-from hong2p import suite2p as s2p
+from hong2p import cache, suite2p as s2p
+from hong2p.cache import CacheReadError, read_cache
 from hong2p.suite2p import LabelsNotModifiedError, LabelsNotSelectiveError
 from hong2p.roi import (rois2best_planes_only, ijroi_filename, has_ijrois, ijroi_mtime,
     ijroi_masks, extract_traces_bool_masks, ijroiset_default_basename, is_ijroi_certain,
@@ -76,7 +77,7 @@ import natmix
 # TODO rename these [load|write]_corr_dataarray fns to remove reference to "corr"
 # (since correlations are not what i'm using with these fns here)
 # (but maybe add something else descriptive?)
-from natmix import load_corr_dataarray, drop_nonlone_pair_expt_odors, dropna_odors
+from natmix import drop_nonlone_pair_expt_odors, dropna_odors
 from natmix import write_corr_dataarray as _write_corr_dataarray
 
 # TODO move this to hong2p probably?
@@ -88,7 +89,7 @@ from al_analysis.logging import init_logger
 # (formerly in al_util, which still re-exports them)
 from hong2p import io as hong2p_io
 from hong2p.io import (savefig, should_ignore_existing, ignore_existing_options,
-    produces_output, to_csv, to_pickle, read_pickle, plot_fmt, makedirs, to_json,
+    produces_output, to_csv, to_pickle, plot_fmt, makedirs, to_json,
     to_parquet, response_calc_params_json_name,
     add_check_outputs_unchanged_CLI_flag_and_parse_args
 )
@@ -2858,35 +2859,37 @@ def get_panel(thorimage_id: Pathlike) -> Optional[str]:
 
 
 def ij_last_analysis_time(analysis_dir: Path):
+    # (None if it doesn't exist)
     # TODO would this also work correctly if ij_trial_df_cache_basename was as symbolic
     # link to another pickle in same dir (e.g. named w/ response_calc_str)?
     ij_trial_df_cache = analysis_dir / ij_trial_df_cache_basename
-    if not ij_trial_df_cache.exists():
-        return None
+    return cache.cache_mtime(ij_trial_df_cache)
 
-    return getmtime(ij_trial_df_cache)
+
+def write_cache(data, path: Path) -> None:
+    """Writes `data` to pickle at `path`, and to netCDF / JSON alongside it.
+
+    The latter can also be read with other versions of Python / pandas / xarray, and are
+    what `read_cache` uses, if available. See `hong2p.cache`.
+    """
+    cache.write_cache(data, path, to_pickle=to_pickle)
 
 
 def ij_caches_readable(*caches: Path) -> bool:
-    """Returns whether all existing `caches` (pickles) can be loaded.
+    """Returns whether all existing `caches` can be loaded.
 
-    Warns if not. Pickles with old pandas indexes in xarray objects (e.g. `full_rois.p`)
-    can not be loaded with pandas >=2, and need to be regenerated.
+    Warns if not, including how they could be converted. Pickles with old pandas indexes
+    in xarray objects (e.g. `full_rois.p`) can not be loaded with pandas >=2.
     """
-    for cache in caches:
-        if not cache.exists():
+    for path in caches:
+        if not cache.cache_exists(path):
             continue
         try:
-            # same functions process_recording loads each with. only pd.read_pickle
-            # supports DataFrames written by old pandas.
-            if cache.name == ij_trial_df_cache_basename:
-                pd.read_pickle(cache)
-            else:
-                read_pickle(cache)
+            read_cache(path)
 
-        except (ImportError, AttributeError, TypeError) as err:
-            warn(f'{shorten_path(cache, 4)} can not be loaded (from older pandas/xarray?)'
-                f': {err}. will re-analyze ImageJ ROIs'
+        except CacheReadError as err:
+            warn(f'{err}\n\nwill re-analyze ImageJ ROIs instead (which replaces this '
+                'cache)'
             )
             return False
 
@@ -3291,7 +3294,7 @@ def ij_traces(analysis_dir: Path, movie, bounding_frames, roi_plots=False,
     plane with largest max trial response is used. Plane outline ROIs (marking AL
     extent) are excluded from traces. Also saves traces from all planes
     (`full_traces_cache_name`) and best planes (`best_plane_traces_cache_name`) as
-    pickles in `analysis_dir`.
+    pickles in `analysis_dir` (and netCDF alongside, see `write_cache`).
 
     Args:
         movie: (motion corrected) movie to extract traces from
@@ -3491,10 +3494,10 @@ def ij_traces(analysis_dir: Path, movie, bounding_frames, roi_plots=False,
     # recompute_responses_from_traces_per_panel?) try picking planes directly from
     # concatenated full_traces.p contents? don't actually need ROIs themselves to later
     # pick the best plane, no?
-    to_pickle(full_traces, analysis_dir / full_traces_cache_name)
+    write_cache(full_traces, analysis_dir / full_traces_cache_name)
 
     # TODO also return these, so i don't need to load them all from disk cache?
-    to_pickle(traces, analysis_dir / best_plane_traces_cache_name)
+    write_cache(traces, analysis_dir / best_plane_traces_cache_name)
 
     ret = (traces, best_plane_rois, z_indices, full_rois)
     # TODO delete this kwarg (have always be true?)?
@@ -4799,18 +4802,18 @@ def process_recording(date_and_fly_num, thor_image_and_sync_dir, shared_state=No
             else:
                 s2p_analysis_current = True
 
-            if not exists(s2p_trial_df_cache_fname):
+            if not cache.cache_exists(s2p_trial_df_cache_fname):
                 s2p_analysis_current = False
 
             if not should_ignore_existing('suite2p') and s2p_analysis_current:
                 print_if_not_skipped('suite2p outputs unchanged since last analysis')
-                s2p_trial_df = pd.read_pickle(s2p_trial_df_cache_fname)
+                s2p_trial_df = read_cache(s2p_trial_df_cache_fname)
             else:
                 s2p_trial_df = suite2p_trace_plots(analysis_dir, bounding_frames,
                     odor_lists, plot_dir
                 )
                 s2p_trial_df = add_metadata(s2p_trial_df)
-                to_pickle(s2p_trial_df, s2p_trial_df_cache_fname)
+                write_cache(s2p_trial_df, s2p_trial_df_cache_fname)
                 # TODO why am i calling print_inputs_once(yaml_path) in ijroi stuff
                 # below but not here? what if i just wanna analyze the suite2p stuff?
 
@@ -4882,15 +4885,19 @@ def process_recording(date_and_fly_num, thor_image_and_sync_dir, shared_state=No
 
     # TODO factor into loop checking desired_processed_tiffs above?
     response_volume_cache_fname = analysis_dir / 'trial_response_volumes.p'
-    response_volume_cache_exists = response_volume_cache_fname.exists()
+    response_volume_cache_exists = cache.cache_exists(response_volume_cache_fname)
     if not response_volume_cache_exists:
         do_nonroi_analysis = True
 
     if (do_analyze_response_volumes and response_volume_cache_exists and
         not do_nonroi_analysis):
-        # TODO rename from load_corr_dataarray. confusing here (since a correlation is
-        # not what it's loading)
-        response_volumes_list.append(load_corr_dataarray(response_volume_cache_fname))
+        try:
+            response_volumes_list.append(read_cache(response_volume_cache_fname))
+        except CacheReadError as err:
+            warn(f'{err}\n\nwill repeat non-ROI analysis instead (which replaces this '
+                'cache)'
+            )
+            do_nonroi_analysis = True
 
     n_averaged_frames = thor.get_thorimage_n_averaged_frames_xml(xml)
     zstep_um = thor.get_thorimage_zstep_um(xml)
@@ -5119,8 +5126,8 @@ def process_recording(date_and_fly_num, thor_image_and_sync_dir, shared_state=No
             # versions of response calcs (+ best_plane_rois.p? anything else that varies
             # w/ response calc?) (symlink ij_trial_df_cache to one of several pickles?
             # getmtime still work on symlink, getting mtime of target file?)
-            if response_calc_param_cache.exists():
-                prev_response_calc_params = read_pickle(response_calc_param_cache)
+            if cache.cache_exists(response_calc_param_cache):
+                prev_response_calc_params = read_cache(response_calc_param_cache)
                 if prev_response_calc_params != response_calc_params:
                     # TODO print difference too?
                     warn('response calc params changed! will re-analyze ImageJ ROIs')
@@ -5179,14 +5186,14 @@ def process_recording(date_and_fly_num, thor_image_and_sync_dir, shared_state=No
                         'ImageJ ROIs (+ response calc params) unchanged since last '
                         'analysis. reading cache.'
                     )
-                    ij_trial_df = pd.read_pickle(ij_trial_df_cache)
+                    ij_trial_df = read_cache(ij_trial_df_cache)
                     ij_trial_dfs.append(ij_trial_df)
 
-                    full_rois = read_pickle(full_rois_cache)
+                    full_rois = read_cache(full_rois_cache)
 
                     # TODO delete separate check this exists after regenerating all
-                    if best_plane_rois_cache.exists():
-                        best_plane_rois = read_pickle(best_plane_rois_cache)
+                    if cache.cache_exists(best_plane_rois_cache):
+                        best_plane_rois = read_cache(best_plane_rois_cache)
                     else:
                         # TODO should this be an error instead? feels like it...
                         # (currently raising NotImplementedError below, since
@@ -5276,10 +5283,10 @@ def process_recording(date_and_fly_num, thor_image_and_sync_dir, shared_state=No
         # their computation to always be across all recordings for a fly anyway, rather
         # than computing within each recording...)
 
-        to_pickle(response_calc_params, response_calc_param_cache)
+        write_cache(response_calc_params, response_calc_param_cache)
 
         ij_trial_df = add_metadata(ij_trial_df)
-        to_pickle(ij_trial_df, ij_trial_df_cache)
+        write_cache(ij_trial_df, ij_trial_df_cache)
         ij_trial_dfs.append(ij_trial_df)
 
         assert full_rois is not None and best_plane_rois is not None
@@ -5299,8 +5306,8 @@ def process_recording(date_and_fly_num, thor_image_and_sync_dir, shared_state=No
         #
         # we don't currently use metadata on this (don't concat across flies).
         # could add most from path details if needed.
-        to_pickle(full_rois, full_rois_cache)
-        to_pickle(best_plane_rois, best_plane_rois_cache)
+        write_cache(full_rois, full_rois_cache)
+        write_cache(best_plane_rois, best_plane_rois_cache)
 
     # TODO TODO compute lags between odor onset (times) and peaks fluoresence times
     # -> warn if they differ by a certain amount, ideally an amount indicating
@@ -5745,8 +5752,7 @@ def process_recording(date_and_fly_num, thor_image_and_sync_dir, shared_state=No
     if do_analyze_response_volumes:
         response_volumes_list.append(arr)
 
-    # TODO rename to remove 'corr'. not what we are writing here...
-    write_corr_dataarray(arr, response_volume_cache_fname)
+    write_cache(arr, response_volume_cache_fname)
 
     # TODO try to save all tiffs with timing / xy resolution / step size information, as
     # much as possible (in a format useable by imagej, ideally same as if entered
@@ -6093,8 +6099,8 @@ def register_recordings_together(thorimage_dirs, tiffs, fly_analysis_dir: Path,
             from suite2p import run_s2p
         except ImportError as err:
             raise ImportError(f'{shorten_path(fly_analysis_dir, 2)} needs registration, '
-                'which needs suite2p. see exact-requirements-py38.txt for the version to '
-                'install.'
+                "which needs suite2p. install it with: pip install -e '.[suite2p]' (see "
+                'README)'
             ) from err
 
     if suite2p_dir is None:
@@ -7013,18 +7019,18 @@ def recompute_responses_from_traces_per_panel(keys_and_paired_dirs, *,
 
             if pick_best_plane_here:
                 full_traces_cache = analysis_dir / full_traces_cache_name
-                if not full_traces_cache.exists():
+                if not cache.cache_exists(full_traces_cache):
                     continue
-                traces = pd.read_pickle(full_traces_cache)
+                traces = read_cache(full_traces_cache)
 
             # TODO TODO try computing w/ previous plane selection method, to
             # check that's not the reason new (z-score based) stuff looks noisier
             # (is it actually noisier?)
             else:
                 best_plane_traces_cache = analysis_dir / best_plane_traces_cache_name
-                if not best_plane_traces_cache.exists():
+                if not cache.cache_exists(best_plane_traces_cache):
                     continue
-                traces = pd.read_pickle(best_plane_traces_cache)
+                traces = read_cache(best_plane_traces_cache)
 
             try:
                 _, _, odors = util.thorimage2yaml_info_and_odor_lists(thorimage_dir)
@@ -7750,7 +7756,10 @@ def analyze_response_volumes(response_volumes_list, output_root, write_cache=Tru
     if write_cache:
         # TODO actually load and use this cache under some circumstances (-c)...
         # otherwise, delete it
-        write_corr_dataarray(response_volumes, response_volume_cache_fname)
+        # (write_cache is shadowed by argument here)
+        cache.write_cache(response_volumes, response_volume_cache_fname,
+            to_pickle=to_pickle
+        )
     else:
         warn('not saving response_volumes to cache because script was run with '
             'positional arguments to restrict the data analyzed'

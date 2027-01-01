@@ -3,8 +3,8 @@ commands (and the response calculation under them), with outputs frozen under
 `test_data/characterization/al/` (see `characterize.py`).
 
 `al-analysis` is run end-to-end on real recordings from the NAS (skipped if
-`/local/tensor/Tom/2p_data` is not mounted): one recording under QUICK=1 (~1.5 min), and
-two whole flies (with the across-fly steps, `-A`) under QUICK=0 (~10 min). The NAS inputs
+`$HONG_NAS/Tom/2p_data` is not mounted. `HONG_NAS` defaults to `/local/tensor`): one
+recording under QUICK=1 (~1.5 min), and two whole flies (with the across-fly steps, `-A`) under QUICK=0 (~10 min). The NAS inputs
 are only read: the test builds its own data tree (symlinks to the raw data and motion
 corrected TIFFs, copies of the ImageJ ROIs), and checks afterwards that nothing under the
 NAS paths it used changed. Each run is a subprocess (`al_cli_driver.py`, which lists the
@@ -36,6 +36,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from hong2p import cache
 from .conftest import test_dir, test_data_dir, repo_root
 from .characterize import check_frozen
 
@@ -44,7 +45,8 @@ QUICK: bool = bool(int(os.environ.get('QUICK', False)))
 
 al_data_root: Path = repo_root / 'al_analysis' / 'data'
 
-nas_2p_data: Path = Path('/local/tensor/Tom/2p_data')
+# HONG_NAS is where tensor is mounted (/local/tensor on hal, /mnt/tensor on atlas)
+nas_2p_data: Path = Path(os.environ.get('HONG_NAS', '/local/tensor')) / 'Tom/2p_data'
 
 # two flies of the final megamat ORN data (in the sent_to_remy CSVs, and the model
 # input). the across-fly steps need at least 2 flies, and flies after 2023-04-22 (VA / AA
@@ -420,6 +422,12 @@ def _build_e2e_tree(root: Path, fly2recordings: Dict[int, Tuple[str, ...]], *,
             nas_concat = nas_fly / 'suite2p' / 'mocorr_concat.tif'
             nas_used.append(nas_concat)
             (fly_dir / 'suite2p' / 'mocorr_concat.tif').symlink_to(nas_concat)
+
+            # says which recordings were registered together, and in which order
+            plane_dir = fly_dir / 'suite2p' / 'plane0'
+            plane_dir.mkdir()
+            (plane_dir / 'ops.npy').symlink_to(nas_fly / 'suite2p/plane0/ops.npy')
+
             (fly_dir / 'mocorr_concat.tif').symlink_to(
                 Path('suite2p') / 'mocorr_concat.tif'
             )
@@ -603,6 +611,17 @@ def test_al_analysis_one_recording(e2e_one_recording):
     check_frozen(f'al/e2e/one_recording/{E2E_QUICK_RECORDING}_full_traces',
         full_traces
     )
+
+    # each cache should also be available as netCDF / JSON, with same data
+    for name in ('ij_trial_df_cache', 'full_traces', 'best_plane_traces', 'full_rois',
+        'best_plane_rois', 'response_calc_params', 'trial_response_volumes'):
+
+        pickle_path = rec_dir / f'{name}.p'
+        portable_path = cache.portable_cache_path(pickle_path)
+        assert portable_path is not None, name
+        pickled = _read_pickle(pickle_path)
+        assert cache.same_data(pickled, cache.read_cache(pickle_path)), name
+
     _check_matches_nas_cache(rec_dir, nas_2p_data / 'analysis_intermediates' /
         E2E_DATE / str(E2E_FLY) / E2E_QUICK_RECORDING
     )
@@ -920,5 +939,5 @@ def test_ij_caches_readable(tmp_path):
     # does not in pandas >=2)
     old = tmp_path / 'full_rois.p'
     old.write_bytes(b'cpandas.core.indexes.not_a_module\nInt64Index\n.')
-    with pytest.warns(UserWarning, match='can not be loaded'):
+    with pytest.warns(UserWarning, match='could not be loaded'):
         assert not ala.ij_caches_readable(df_cache, old, good)

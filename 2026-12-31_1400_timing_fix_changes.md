@@ -116,4 +116,4 @@ Not copied: other files remade by these runs (~33 GB), as the response tables di
 
 - 2022-11-30/1 `megamat` and the two-channel recordings still have `FAILING_assign_frames`, but their timing files are used anyway.
 - 2022-02-04/1: its combined dF/F was not remade, as the fly is excluded in the Google Sheet.
-- Flies that are not registered yet need suite2p, which is not in the Python 3.14 requirements.
+- Flies that are not registered yet need suite2p (now an optional requirement, see README).

@@ -98,7 +98,11 @@ def _get_odor_name_df(df: pd.DataFrame) -> pd.DataFrame:
     Returned DataFrame has columns ['name1', 'name2'], and one row per row of `df`.
     """
     # TODO return columns should always just be ['name1','name2'] or something
-    df = df_map(df.reset_index()[['odor1','odor2']], olf.parse_odor_name)
+    df = df.reset_index()
+    # al_analysis drops 'odor2' if there is never a second odor
+    if 'odor2' not in df.columns:
+        df['odor2'] = olf.solvent_str
+    df = df_map(df[['odor1','odor2']], olf.parse_odor_name)
     df.columns = ['name1', 'name2']
     return df
 
@@ -788,9 +792,11 @@ def load_and_plot(args):
             odor1_name_set = {x[0] for x in fly_odor_set if x[1] == None}
 
             # TODO i already have a fn i can use for this?
-            new_df_nomix = new_df[
-                new_df.index.get_level_values('odor2') == olf.solvent_str
-            ]
+            new_df_nomix = new_df
+            if 'odor2' in new_df.index.names:
+                new_df_nomix = new_df[
+                    new_df.index.get_level_values('odor2') == olf.solvent_str
+                ]
 
             new_df_mean = new_df_nomix.groupby('odor1', sort=False).mean()
             assert new_df_mean.shape[1] == 1
@@ -869,10 +875,14 @@ def load_and_plot(args):
             subset_dfs.insert(0, cached_responses_df)
 
     if hallem:
-        new_level_names = ['panel', 'is_pair', 'odor2', 'repeat']
-        new_level_vals = ['hallem', False, olf.solvent_str, 0]
-        hallem_overlap_df = addlevel(hallem_overlap_df, new_level_names,
-            new_level_vals
+        new_levels = {
+            'panel': 'hallem', 'is_pair': False, 'odor2': olf.solvent_str, 'repeat': 0
+        }
+        if 'odor2' not in new_df.index.names:
+            del new_levels['odor2']
+
+        hallem_overlap_df = addlevel(hallem_overlap_df, list(new_levels.keys()),
+            list(new_levels.values())
         )
         hallem_overlap_df = hallem_overlap_df.reorder_levels(new_df.index.names)
 
